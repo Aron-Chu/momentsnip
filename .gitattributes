@@ -1,0 +1,2 @@
+# Text files are LF everywhere, so a build on any machine packs the same bytes.
+* text=auto eol=lf

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Momentsnip demo: Weekend stream highlights</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; margin: 0; background: #f6f6f4; color: #1b1b1f; }
+      header { background: #1b1b1f; color: #fff; padding: 12px 24px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+      header strong { margin-right: 8px; }
+      header a { color: #ddd; text-decoration: none; }
+      header a[aria-current='page'] { color: #fff; text-decoration: underline; }
+      main { max-width: 760px; margin: 24px auto; padding: 0 16px; }
+      video { display: block; width: 100%; max-width: 640px; background: #000; margin: 12px 0; }
+      .toolbar { position: fixed; top: 10px; right: 12px; display: flex; gap: 8px; align-items: center; }
+      #clip { font: 600 14px system-ui, sans-serif; padding: 6px 14px; border-radius: 6px; border: 1px solid #555; background: #fff; cursor: pointer; }
+      .note { color: #555; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Demo video site</strong>
+      <nav>
+        <a href="?v=mp4">MP4</a>
+        <a href="?v=hls">HLS</a>
+        <a href="?v=blob">Blob only (records)</a>
+        <a href="?v=drm">Fake DRM</a>
+        <a href="?v=two">Two videos</a>
+        <a href="?v=none">No video</a>
+      </nav>
+    </header>
+    <!-- Stands in for the toolbar button; not part of the product UI. -->
+    <div class="toolbar"><button id="clip" type="button">Clip</button></div>
+    <main>
+      <h1>Weekend stream highlights</h1>
+      <p class="note" id="about"></p>
+      <div id="stage"></div>
+    </main>
+    <script src="/pages/tiny-hls-player.js"></script>
+    <script src="build/demo.js"></script>
+  </body>
+</html>

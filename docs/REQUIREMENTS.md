@@ -1,0 +1,253 @@
+# Momentsnip — requirements
+
+Name: **Momentsnip** (chosen 16 Dec 2026, replacing the working name PulseCut;
+a lawyer's trademark check is still to do. Every user-facing string comes from
+`_locales/en/messages.json`).
+
+Status: v0.1 build spec, 8 Dec 2026.
+
+## 1. What we are trying to accomplish
+
+A creator is watching a video on any web page and wants **one part of it** as a
+file, now: 4:30 to 5:00, not the two-hour VOD.
+
+Today that means a whole-file downloader (slow, heavy, needs a helper app),
+then a trim in an editor. Momentsnip makes it **two clicks and one drag**:
+
+1. Click the video's **Clip** button (or the toolbar button, `Alt+Shift+C`, or
+   right-click → "Clip a section").
+2. Drag across an animated timeline of the video's length. The video shows the
+   frame under the handle while you drag.
+3. Click **Save clip**. Only the bytes for that range are downloaded, and an MP4
+   lands in Downloads, ready to drop into ReplayForge.
+
+It works like a download manager, but for a time range, with no helper app and
+nothing running on pages you are not clipping.
+
+### Who it is for
+
+Streamers, editors and clippers who already use StreamPulse and ReplayForge and
+clip their own streams, VODs and footage they have the right to use.
+
+### What success looks like
+
+- First clip saved within 20 seconds of installing, with no instructions.
+- A 30 s section of a 2 h HLS VOD downloads a few segments, not the VOD.
+- The extension costs nothing on pages where it was never invoked.
+- It looks and moves like the StreamPulse extension panel.
+
+## 2. Product rules (non-negotiable)
+
+- **R1 — Section only.** Fast copy downloads only the playlist/index and the
+  chunks that cover the range. Never the whole file unless the server has no
+  range support, in which case say so before starting, whatever the file's
+  size: a file small enough for one read is no exception. Momentsnip keeps none
+  of the answer it stopped, but the browser may already have received part or
+  all of a small file by then. (One exception: see the HLS end-boundary limit
+  in §11.)
+- **R2 — Honest modes.** Next to Save there is always a label: `Fast copy`
+  (stream copy, seconds) or `Real-time recording` (a 30 s clip takes 30 s).
+  Never show fake data: every bar on the timeline means something real.
+- **R3 — DRM is a hard stop.** If the video uses encrypted media (EME,
+  `mediaKeys`, an `encrypted` event, HLS `SAMPLE-AES`/FairPlay/Widevine/PlayReady
+  key tags), show "This video is protected and can't be clipped." No workaround,
+  no hints, no recording fallback.
+- **R4 — Rights.** One quiet line, no modal: "Only clip video you have the right
+  to use." ReplayForge's own upload checkbox stays the place where rights are
+  attested.
+- **R5 — Least privilege.** Install asks for no site access. `activeTab` gives
+  access to the tab the user invoked Momentsnip on. "Work on all sites" is an
+  optional, revocable grant made from the popup.
+- **R6 — Lightweight.** Nothing is injected anywhere until the user invokes
+  Momentsnip (or turns on "Work on all sites", which adds one ≤ 3 KB gzipped
+  listener script with no timers or polling). Budgets in §7.
+- **R7 — Private.** No analytics, no network calls except the media requests for
+  the clip itself, no remote code, no account.
+- **R8 — Store-safe build.** The `store` build refuses to run on hosts in
+  `BLOCKED_HOSTS` (YouTube domains to start with) and says why. The `dev` build
+  has an empty list. Which list ships is the owner's decision.
+
+## 3. Scope
+
+### In v0.1
+
+| # | Feature |
+|---|---|
+| F1 | Invoke on the current tab: toolbar button, `Alt+Shift+C`, context menu on a video. |
+| F2 | Video picker: one eligible video opens the bar at once; several get an outline and a Clip pill each. Eligible = visible, at least 200×112 px, has a duration or is live with a seekable window. |
+| F3 | Clip bar: timeline, drag-to-select range, two handles, live seek preview, in/out/duration readout, mode label, Save, Close. Full keyboard and screen-reader support. |
+| F4 | Source detection: `currentSrc`, `<source>` tags, resource timing, and (with "Work on all sites") a request registry kept by the service worker (at most 100 tabs, 16 frames a tab, 20 entries a frame; fMP4 segments under a known playlist's folder are not stored, unless that folder is the host root; a page is offered only the media its own document requested, never a late response of the page before it). Best variant is picked automatically; a quality menu only appears when there is more than one height. |
+| F5 | Fast copy engine: HLS (TS and fMP4, AES-128, separate audio groups) and progressive MP4/MOV → MP4, no re-encode, frame-exact trim via edit list, progress and cancel. |
+| F6 | Recorder fallback: `captureStream()` + `MediaRecorder` → MP4 where the browser can record it (current Chrome), WebM otherwise; real time, restores the player's time, pause state, volume and rate afterwards. Video bitrate is set from the size: width × height × fps × 0.08, between 2.5 and 8 Mbit/s (fps from the track, 24–60, else 30); audio 128 kbit/s. |
+| F7 | DRM and blocked-host stops (R3, R8). |
+| F8 | Save: `clip-<page-title>-<in>-<out>.mp4` to Downloads; a toast with the file name and, if a ReplayForge address is set, "Open Make" (the address + `/editor`). The toast says "Saved" only when Chrome reports the download complete (an extension save); a save from the page says "Download started", because the page cannot see how the download ends. |
+| F9 | Popup: "Clip a video on this page" and when Momentsnip looks at the tab, the "Work on all sites" switch with the access it asks for or holds, Make (the ReplayForge address, behind "Set up Make", with where Open Make goes and Edit / Remove), the shortcut, the rights line. |
+| F10 | "Work on all sites" (optional permissions): Clip pill appears when hovering any video, embedded players in cross-origin iframes work, sources the page itself cannot read (no CORS) are copied from the extension, and detection uses real request data. |
+
+### Not in v0.1
+
+- DASH fast copy (falls back to recording). MPD reader is the first follow-up.
+- Direct upload to ReplayForge (its CSRF check refuses extension origins;
+  hand-off is "save, then drop it in").
+- Live-edge clipping beyond the player's seekable window, re-encoding,
+  cropping, captions, GIF export, Firefox/Edge packaging, mobile.
+
+## 4. The happy path, in detail
+
+1. **Invoke.** The service worker injects `picker.js` into the active tab
+   (`activeTab` + `scripting`). Cost before this point: zero.
+2. **Pick.** One eligible video → the bar opens on it. Several → each gets a
+   two-tone outline (a light ring with a dark keyline, so it shows on any frame)
+   and a Clip pill; `Esc` cancels.
+3. **Bar opens** docked to the bottom edge of the video (or the viewport bottom
+   when the video is small, off-screen or fullscreen). The timeline draws in
+   over 240 ms. The default range is 30 s centred on the current time, clamped
+   to the video.
+4. **Select.** Drag on the timeline to draw a new range, or drag a handle. The
+   video seeks to the moving edge. On release the edges settle and the handles
+   appear. `Space` plays the selection once.
+5. **Save.** The engine chunk loads now (first time only). Progress fills the
+   Save button; `Cancel` replaces Close. On success: toast, the bar stays open
+   for another clip. On failure: a plain sentence and the next best option
+   (for example "Record it instead").
+6. **Close.** `Esc` or ×. Everything Momentsnip added to the page is removed and
+   the player is left as it was found.
+
+## 5. Range rules
+
+- Minimum 1 s. Maximum 10 min in fast copy, 5 min when recording.
+- Handles move in 0.1 s steps from the keyboard, 1 s with `Shift`, 10 s with
+  `PageUp/PageDown`; `Home/End` jump to the ends; `I` / `O` set in / out at the
+  current playback time.
+- The saved file plays exactly in → out. (Fast copy starts the copy at the
+  previous keyframe and writes an edit list that hides the frames before the
+  start. With B-frames, the reference frame shown just after the end stays in
+  the file for decoding, and the edit list ends at the clip length so it is
+  not shown. Players that ignore edit lists may show up to one GOP extra at the
+  start and a frame or two at the end. Say so in the docs, not in the UI.)
+- Live streams: the timeline is the player's seekable window; the range cannot
+  extend past the live edge. Fast copy saves a live range only when all of it
+  lies in the stream's playlist as read at Save; otherwise it says the stream
+  moved on and saves nothing, never a shorter clip.
+
+## 6. States the UI must have a sentence for
+
+Idle · picking · no video found · video too small · embedded player needs "Work
+on all sites" · bar ready (fast copy) · bar ready (records in real time) ·
+range too short / too long · saving with progress · cancelled · saved · source
+blocked by the page (offer recording) · server has no range support (warn,
+continue or cancel) · network error (retry) · DRM stop · blocked host stop ·
+recording (progress, do not touch the player) · recording interrupted (tab
+hidden, source changed, ad started) · live stream moved on past the section
+(check the range, save again) · live quality that could not be checked (try
+again) · selection longer than Make accepts while the hand-off is set ("Make
+accepts videos up to 60 seconds and 100 MB"; a hint, never a block: the clip
+still saves, and Make keeps its own rules).
+
+Every sentence is short, says what happened, and names the next step.
+
+## 7. Performance budgets (checked by `npm run size` and e2e)
+
+Gzip limits sit about 5 % above the measured store build (`BUDGETS` in
+`scripts/build-config.mjs`). Lower them as code shrinks; never raise one to pass.
+
+| Budget | Limit |
+|---|---|
+| Injected on pages never invoked, default install | 0 bytes |
+| `boot.js` (only with "Work on all sites") | ≤ 3 KB gzip, no timers, no polling, passive listeners only |
+| `picker.js` + `bar.js` (injected on invoke) | ≤ 31.5 KB gzip together (29.6 KB measured 9 Dec 2026; no bundle carries a message catalog, `t()` reads `chrome.i18n`) |
+| `engine.js` (Mediabunny MP4 + HLS, loaded on first Save) | ≤ 150 KB gzip; the only copy of the engine |
+| Offscreen host (`offscreen.js` + `offscreen.html`, loads `content/engine.js` for "Work on all sites") | ≤ 1 KB gzip |
+| Service worker | ≤ 7 KB gzip, event-driven, no keep-alive |
+| Popup | ≤ 4.5 KB gzip including CSS and HTML |
+| Time from invoke to bar interactive | ≤ 150 ms on a mid laptop |
+| Timeline drag | 60 fps; one `requestAnimationFrame` loop that stops when idle |
+| Memory while clipping | output size + ~50 MB |
+
+Runtime dependencies: Mediabunny only (MPL-2.0, unmodified, notice shipped).
+
+## 8. Accessibility
+
+- The range is two ARIA sliders ("Clip start", "Clip end") with
+  `aria-valuetext` as a time, in a labelled group; duration changes are
+  announced politely and debounced.
+- Everything is reachable and operable from the keyboard; focus is visible;
+  focus moves into the bar on open and back to the page on close.
+- Targets ≥ 24 px (44 px on coarse pointers). Text contrast ≥ 4.5:1 on a solid
+  bar surface regardless of the video behind it.
+- `prefers-reduced-motion`: movement is dropped, fades stay.
+  `prefers-reduced-transparency`: glass falls back to a solid ground.
+- Works at 400 % zoom and in RTL pages (the timeline itself stays LTR: time
+  flows left to right).
+
+## 9. Look and feel
+
+Neutral glass with one accent (owner decision, 9 Dec 2026): a dark neutral
+glass ground with no hue in its greys, borders or focus rings, and one lime
+accent `#e8ff5a` (ink `#0b0d00` on it) used only for Save and the selection.
+No violet. Amber, red and green carry meaning only (recording, error, saved).
+The system font stack and the StreamPulse extension's motion curves stay. The range selector carries over the feel
+of the BrainChat combined graph: a needle that follows the pointer, edges that
+follow the drag 1:1, a soft settle on release, handles that appear after
+release, and everything outside the range dimmed. Details:
+[`DESIGN.md`](./DESIGN.md).
+
+## 10. Acceptance checks (each has an automated test unless marked manual)
+
+1. Fresh install: opening ten ordinary pages injects nothing (no content script
+   registered, no DOM changes).
+2. Toolbar click on a page with one HLS video opens the bar in ≤ 150 ms.
+3. Dragging a 15 s range on a 120 s HLS VOD and saving fetches only the
+   playlist and the covering segments (plus segment 0 for probing); the request
+   log proves it. The test range ends well away from a segment boundary; see
+   the HLS end-boundary limit in §11.
+4. The saved MP4 decodes to the selected duration ± 1 frame, audio in sync
+   (ffprobe/ffmpeg in the test).
+5. The same for a progressive MP4 with the index at the end: ≤ 25 % of the file
+   fetched for a 15 s range of 120 s.
+6. A page whose media cannot be read falls back to recording, labelled
+   "Real-time recording", and produces a playable file (MP4, or WebM on browsers that cannot record MP4) of the right length
+   ± 0.5 s.
+7. A video with `mediaKeys` set shows the protected message and offers no save
+   or record action.
+8. A host on `BLOCKED_HOSTS` in the store build shows the blocked message.
+9. Keyboard only: open, set in/out, save, close, with correct ARIA values.
+10. `Esc` removes every node and listener Momentsnip added; the video's time,
+    pause state, volume and rate are unchanged.
+11. Two videos on a page: the picker shows two pills; choosing one opens the
+    bar on that video.
+12. Size budgets in §7 hold in the production build.
+13. Package validation: exact permission allowlist, no remote code, no source
+    maps, icons present.
+14. Manual: looks right over light, dark and busy video frames; reduced motion.
+
+## 11. Known limits
+
+- An HLS cut can read part or all of the segment after the one it ends in.
+  It always does when it ends within six frames of that segment's start (three
+  seconds on a 2 fps stream), because the copy looks that far past the cut for
+  reordered frames. Beyond that, depending on timing, the reader's read-ahead
+  can fetch part of it: about one second of media past those six frames, or
+  nine frames where they span longer (four and a half seconds at 2 fps). So R1
+  and check 3 hold at normal frame rates for ranges that end more than six
+  frames and about a second before a boundary; on a 2 fps stream with 6 s
+  segments, any cut may read part of the next segment.
+- A clip of a live HLS stream can be shifted by up to about one segment when
+  the player lags behind the playlist, and by as far as the player's live edge
+  moved while the playlist was read a second time.
+- A live HLS stream whose video comes from an `EXT-X-MEDIA` rendition is not
+  copied: the copy cannot line the range up with the window the bar shows, so
+  Momentsnip offers a recording instead.
+- An extension-less playlist loaded by a script player (for example hls.js
+  playing from a `blob:` source) is recorded, not copied.
+- While Momentsnip shows over a fullscreen video, the player's own controls
+  cannot be clicked.
+- DASH video is recorded, not copied.
+- The store build is turned off on the sites in the blocked-host list.
+- CI (`.github/workflows/ci.yml`) runs `npm run check`, then `npm run e2e`,
+  on every pull request, every push to `main` and every manual run. It stops
+  first if the runner's ffmpeg major version is not the one the tests were
+  last checked on.
+- Security CI (`.github/workflows/security.yml`) fails a pull request on a
+  workflow audit finding, a secret in its commits or a known vulnerability in a
+  lockfile. Every action is pinned to a commit SHA.

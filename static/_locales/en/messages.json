@@ -1,0 +1,712 @@
+{
+  "extName": {
+    "message": "Momentsnip",
+    "description": "Extension name shown in Chrome and the Web Store. Max 75 characters."
+  },
+  "extDescription": {
+    "message": "Save only the part of a web video you choose. Set a start and end, and that section goes to Downloads.",
+    "description": "Extension description in Chrome and the Web Store. Max 132 characters."
+  },
+  "actionTitle": {
+    "message": "Momentsnip: clip a section of a video",
+    "description": "Tooltip on the toolbar button."
+  },
+  "commandClip": {
+    "message": "Clip a video on this page",
+    "description": "Keyboard shortcut description on chrome://extensions/shortcuts."
+  },
+  "menuClip": {
+    "message": "Clip a section",
+    "description": "Right-click menu item, on a video and on a page or frame (a player's layer can cover the video)."
+  },
+  "pillClip": {
+    "message": "Clip",
+    "description": "Small button shown on a video in the picker."
+  },
+  "pillClipAria": {
+    "message": "Clip this video",
+    "description": "Screen reader label for the Clip pill."
+  },
+  "pillClipAriaIndex": {
+    "message": "Clip video $N$ of $TOTAL$",
+    "description": "Screen reader label for each Clip pill when the page has several videos, so the pills can be told apart.",
+    "placeholders": {
+      "n": {
+        "content": "$1",
+        "example": "1"
+      },
+      "total": {
+        "content": "$2",
+        "example": "2"
+      }
+    }
+  },
+  "pickingHint": {
+    "message": "Choose the video to clip. Press Esc to cancel.",
+    "description": "Shown while several videos are outlined for picking."
+  },
+  "barSave": {
+    "message": "Save clip",
+    "description": "Primary button on the clip bar."
+  },
+  "barCancel": {
+    "message": "Cancel",
+    "description": "Replaces Close while a save or recording runs."
+  },
+  "barClose": {
+    "message": "Close",
+    "description": "Closes the clip bar."
+  },
+  "barCloseAria": {
+    "message": "Close Momentsnip",
+    "description": "Screen reader label for the close (x) button."
+  },
+  "barPlaySelection": {
+    "message": "Play selection",
+    "description": "Button that plays the selected range once."
+  },
+  "barPauseSelection": {
+    "message": "Pause selection",
+    "description": "The play selection button while the selection is playing: pauses it."
+  },
+  "barWholeVideo": {
+    "message": "Whole video",
+    "description": "Small button over the timeline that zooms back out to show the whole video."
+  },
+  "modeFast": {
+    "message": "Fast copy",
+    "description": "Mode label next to Save: copies only the section, no re-encoding."
+  },
+  "modeRecord": {
+    "message": "Real-time recording",
+    "description": "Mode label next to Save: the clip is recorded while it plays."
+  },
+  "modeFastHint": {
+    "message": "Copies only this section, without re-encoding.",
+    "description": "Tooltip for the Fast copy label."
+  },
+  "modeRecordHint": {
+    "message": "A $LENGTH$ clip takes $LENGTH$ to record.",
+    "description": "Tooltip for the Real-time recording label.",
+    "placeholders": {
+      "length": {
+        "content": "$1",
+        "example": "30 s"
+      }
+    }
+  },
+  "rightsLine": {
+    "message": "Only clip video you have the right to use.",
+    "description": "Quiet rights reminder on the bar and in the popup."
+  },
+  "privacyLine": {
+    "message": "Clips stay on this computer.",
+    "description": "Privacy note in the popup."
+  },
+  "stopDrm": {
+    "message": "This video is protected and can't be clipped.",
+    "description": "Hard stop for DRM-protected video. No workaround is offered."
+  },
+  "stopBlockedHost": {
+    "message": "Momentsnip is turned off on this site in this version. Try a video on another site.",
+    "description": "Hard stop on a blocked host in the store build."
+  },
+  "stopNoVideo": {
+    "message": "No video found on this page. Start playing one, then try again.",
+    "description": "No eligible video on the page."
+  },
+  "stopTooSmall": {
+    "message": "This video is too small to clip. Make it bigger or play it full screen, then try again.",
+    "description": "Video is under the minimum on-screen size."
+  },
+  "stopNeedsAllSites": {
+    "message": "No video found here. If the video plays in a player from another site, turn on Work on all sites in the Momentsnip menu, then try again.",
+    "description": "Embedded cross-origin player needs the optional all-sites permission."
+  },
+  "noticeCors": {
+    "message": "This page blocks direct copying. You can record the section in real time instead.",
+    "description": "Media can't be read from the page; offer recording."
+  },
+  "noticeCorsAllSites": {
+    "message": "This page blocks direct copying. Turn on Work on all sites in the Momentsnip menu to copy it, or record the section in real time instead.",
+    "description": "Media can't be read from the page, all-sites is off, and the player can be recorded."
+  },
+  "noticeCorsAllSitesOnly": {
+    "message": "This page blocks direct copying. Turn on Work on all sites in the Momentsnip menu to copy it, then save again.",
+    "description": "Media can't be read from the page, all-sites is off, and the player can't be recorded either."
+  },
+  "noticeCorsNone": {
+    "message": "This video's site doesn't allow copying or recording it.",
+    "description": "Media can't be read even with all-sites on, and the player can't be recorded."
+  },
+  "noticeRefused": {
+    "message": "The site refused to send the video. The link may have expired or need a sign-in. Reload the page and try again.",
+    "description": "The media server answered 401/403/404/410."
+  },
+  "noticeStale": {
+    "message": "Momentsnip was updated or restarted. Reload this page to keep clipping.",
+    "description": "The extension was updated or reloaded while this page was open."
+  },
+  "noticeSaveBlocked": {
+    "message": "This page stopped the download, so nothing was saved. Try again.",
+    "description": "A page script cancelled the in-page download click."
+  },
+  "noticeNoRange": {
+    "message": "This server can't send just a section. Saving it means downloading the whole file first.",
+    "description": "Server ignores range requests; warn before continuing."
+  },
+  "noticeNetwork": {
+    "message": "The download stopped because of a network problem. Check your connection and try again.",
+    "description": "Network error after retries."
+  },
+  "noticeUnsupported": {
+    "message": "This video's format can't be copied directly. You can record it in real time instead.",
+    "description": "Container or codec the fast copy can't handle."
+  },
+  "noticeInterrupted": {
+    "message": "Recording stopped because the tab was hidden or the video changed. Keep this tab in view and try again.",
+    "description": "Recording was interrupted."
+  },
+  "noticeTooShort": {
+    "message": "Clips must be at least $MIN$ long. Drag the edges further apart.",
+    "description": "Range under the minimum length.",
+    "placeholders": {
+      "min": {
+        "content": "$1",
+        "example": "1 s"
+      }
+    }
+  },
+  "noticeTooLong": {
+    "message": "Clips can be up to $MAX$ long in this mode. Make the range shorter.",
+    "description": "Range over the maximum length.",
+    "placeholders": {
+      "max": {
+        "content": "$1",
+        "example": "10 min"
+      }
+    }
+  },
+  "noticeTooLarge": {
+    "message": "This clip is too large to save in one go. Choose a shorter range.",
+    "description": "Output would be too big to hold in memory."
+  },
+  "noticeFileTooLarge": {
+    "message": "This video is too large to download whole, so this section can't be copied.",
+    "description": "Download the whole file and trim was chosen, but the whole file is over the size limit; a shorter range cannot help."
+  },
+  "noticeCancelled": {
+    "message": "Save cancelled. Nothing was downloaded.",
+    "description": "The user cancelled a save or recording."
+  },
+  "noticeLiveMoved": {
+    "message": "The live stream moved on before this section could be saved. Check the range, then save again.",
+    "description": "A live stream's window slid past the chosen section (or the stream could not be lined up) between choosing and saving."
+  },
+  "noticeQualityUnchecked": {
+    "message": "Couldn't check this quality. Try again.",
+    "description": "A live stream: at Save, the playlist of the chosen quality listed nothing, so the section could not be placed on it. The range and the quality are kept."
+  },
+  "noticeUnknown": {
+    "message": "Saving failed. Try again.",
+    "description": "Unexpected error."
+  },
+  "noticeSaveInterrupted": {
+    "message": "The download stopped before it finished, so the clip was not saved. Try again.",
+    "description": "Chrome's download of a finished clip was cancelled or failed (extension-context save)."
+  },
+  "noticeLocalAddress": {
+    "message": "This video comes from your own computer or network, so Momentsnip can't copy it.",
+    "description": "Extension-context save refused: the media is on localhost or a private network address and the page is not."
+  },
+  "noticeAmbiguousSource": {
+    "message": "Another player could be using this source. Fast copy stopped to avoid saving the wrong video.",
+    "description": "Another video appeared or its duration became known before Save."
+  },
+  "noticeVideoChanged": {
+    "message": "The video changed, so the range was reset. Choose a section again.",
+    "description": "Source swapped (for example an ad started) while the bar was open."
+  },
+  "toastSaved": {
+    "message": "Saved $FILE$ to Downloads.",
+    "description": "Shown after Chrome reports the clip saved (a save made by the extension, not by the page).",
+    "placeholders": {
+      "file": {
+        "content": "$1",
+        "example": "clip-my-stream-4m30s-5m00s.mp4"
+      }
+    }
+  },
+  "toastSavedHandoff": {
+    "message": "Saved $FILE$ to Downloads. Open Make, then drop the file in.",
+    "description": "Shown after Chrome reports the clip saved when a ReplayForge address is set, next to the Open Make button. Make does not pick the file up by itself.",
+    "placeholders": {
+      "file": {
+        "content": "$1",
+        "example": "clip-my-stream-4m30s-5m00s.mp4"
+      }
+    }
+  },
+  "ariaSaved": {
+    "message": "Clip saved.",
+    "description": "Screen reader announcement after Chrome reports the clip saved."
+  },
+  "toastStarted": {
+    "message": "Download started: $FILE$.",
+    "description": "Shown after the page hands a finished clip to the browser. The page cannot see whether the download completes, so this must not say saved.",
+    "placeholders": {
+      "file": {
+        "content": "$1",
+        "example": "clip-my-stream-4m30s-5m00s.mp4"
+      }
+    }
+  },
+  "toastStartedHandoff": {
+    "message": "Download started: $FILE$. When it finishes, open Make and drop the file in.",
+    "description": "As toastStarted, when a ReplayForge address is set, next to the Open Make button. Make does not pick the file up by itself.",
+    "placeholders": {
+      "file": {
+        "content": "$1",
+        "example": "clip-my-stream-4m30s-5m00s.mp4"
+      }
+    }
+  },
+  "ariaStarted": {
+    "message": "Download started.",
+    "description": "Screen reader announcement after the page hands a finished clip to the browser."
+  },
+  "actionRecordInstead": {
+    "message": "Record it instead",
+    "description": "Switch to real-time recording."
+  },
+  "actionRetry": {
+    "message": "Try again",
+    "description": "Retry the save."
+  },
+  "actionContinueFull": {
+    "message": "Download the whole file and trim",
+    "description": "Continue when the server has no range support."
+  },
+  "actionOpenHandoff": {
+    "message": "Open Make",
+    "description": "Opens Make, ReplayForge's editor (the configured address + /editor), in a new tab."
+  },
+  "actionDismiss": {
+    "message": "Dismiss",
+    "description": "Close a notice."
+  },
+  "ariaGroup": {
+    "message": "Clip range",
+    "description": "Label for the group that holds both range sliders."
+  },
+  "ariaStart": {
+    "message": "Clip start",
+    "description": "Label for the start handle slider."
+  },
+  "ariaEnd": {
+    "message": "Clip end",
+    "description": "Label for the end handle slider."
+  },
+  "ariaDuration": {
+    "message": "Start $START$, end $END$, $LENGTH$.",
+    "description": "Polite live announcement after the range changes.",
+    "placeholders": {
+      "start": {
+        "content": "$1",
+        "example": "0:12"
+      },
+      "end": {
+        "content": "$2",
+        "example": "0:41"
+      },
+      "length": {
+        "content": "$3",
+        "example": "29 seconds"
+      }
+    }
+  },
+  "ariaProgress": {
+    "message": "Saving, $PERCENT$ percent done.",
+    "description": "Screen reader progress announcement in 25 percent steps.",
+    "placeholders": {
+      "percent": {
+        "content": "$1",
+        "example": "50"
+      }
+    }
+  },
+  "labelIn": {
+    "message": "In",
+    "description": "Readout label for the clip start time."
+  },
+  "labelOut": {
+    "message": "Out",
+    "description": "Readout label for the clip end time."
+  },
+  "labelDuration": {
+    "message": "Length",
+    "description": "Readout label for the clip length."
+  },
+  "labelQuality": {
+    "message": "Quality",
+    "description": "Label for the quality menu."
+  },
+  "qualityBest": {
+    "message": "Highest available",
+    "description": "Quality menu option: highest available."
+  },
+  "qualityBestHeight": {
+    "message": "Highest available · $HEIGHT$p",
+    "description": "Quality menu option: highest available, with the height it resolves to.",
+    "placeholders": {
+      "height": {
+        "content": "$1",
+        "example": "1080"
+      }
+    }
+  },
+  "qualityHeight": {
+    "message": "$HEIGHT$p",
+    "description": "Quality menu option for one video height.",
+    "placeholders": {
+      "height": {
+        "content": "$1",
+        "example": "720"
+      }
+    }
+  },
+  "savingProgress": {
+    "message": "Saving $PERCENT$%",
+    "description": "Save button text while saving.",
+    "placeholders": {
+      "percent": {
+        "content": "$1",
+        "example": "42"
+      }
+    }
+  },
+  "savingStart": {
+    "message": "Getting ready",
+    "description": "Save button text while the copy engine loads."
+  },
+  "recordingProgress": {
+    "message": "Recording $ELAPSED$ of $TOTAL$",
+    "description": "Progress text while recording.",
+    "placeholders": {
+      "elapsed": {
+        "content": "$1",
+        "example": "0:12"
+      },
+      "total": {
+        "content": "$2",
+        "example": "0:30"
+      }
+    }
+  },
+  "recordingHint": {
+    "message": "Recording in real time. Keep this tab open and leave the player alone until it finishes.",
+    "description": "Shown while recording."
+  },
+  "popupTitle": {
+    "message": "Momentsnip",
+    "description": "Popup heading."
+  },
+  "popupClipButton": {
+    "message": "Clip a video on this page",
+    "description": "Popup primary button."
+  },
+  "popupRestricted": {
+    "message": "Momentsnip can't run on this page. Open a regular web page with a video.",
+    "description": "Popup on browser pages or the Chrome Web Store."
+  },
+  "popupActivateFailed": {
+    "message": "Momentsnip couldn't open on this page. Reload the page and try again.",
+    "description": "Popup: injecting into the tab failed."
+  },
+  "popupFileAccess": {
+    "message": "To clip a file on this computer, open Momentsnip's details on Chrome's Extensions page and turn on Allow access to file URLs.",
+    "description": "Popup and toolbar button tooltip: the tab shows a local file and Momentsnip is not allowed to read local files. 'Allow access to file URLs' is the exact Chrome switch name."
+  },
+  "popupAllSites": {
+    "message": "Work on all sites",
+    "description": "Popup switch for the optional all-sites permission."
+  },
+  "popupAllSitesDenied": {
+    "message": "Chrome didn't give access, so Work on all sites stays off. The button above still clips this page.",
+    "description": "The permission request was declined."
+  },
+  "popupHandoffLabel": {
+    "message": "ReplayForge address",
+    "description": "Label for the ReplayForge URL field."
+  },
+  "popupHandoffHint": {
+    "message": "The base address, without /editor: Momentsnip adds it. Leave it empty to remove the Open Make button.",
+    "description": "Help text for the ReplayForge address field."
+  },
+  "popupHandoffPlaceholder": {
+    "message": "For example http://localhost:8096",
+    "description": "Placeholder (example, not a saved value) in the empty ReplayForge address field."
+  },
+  "popupHandoffSaved": {
+    "message": "Address saved.",
+    "description": "The ReplayForge URL was saved."
+  },
+  "popupShortcut": {
+    "message": "Shortcut: $KEYS$",
+    "description": "Shows the keyboard shortcut.",
+    "placeholders": {
+      "keys": {
+        "content": "$1",
+        "example": "Alt+Shift+C"
+      }
+    }
+  },
+  "popupShortcutNone": {
+    "message": "No shortcut set. Add one at chrome://extensions/shortcuts.",
+    "description": "Shown when the user removed the shortcut."
+  },
+  "timeHour": {
+    "message": "$N$ hour",
+    "description": "Spoken time, singular.",
+    "placeholders": {
+      "n": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "timeHours": {
+    "message": "$N$ hours",
+    "description": "Spoken time, plural.",
+    "placeholders": {
+      "n": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "timeMinute": {
+    "message": "$N$ minute",
+    "description": "Spoken time, singular.",
+    "placeholders": {
+      "n": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "timeMinutes": {
+    "message": "$N$ minutes",
+    "description": "Spoken time, plural.",
+    "placeholders": {
+      "n": {
+        "content": "$1",
+        "example": "4"
+      }
+    }
+  },
+  "timeSecond": {
+    "message": "$N$ second",
+    "description": "Spoken time, singular.",
+    "placeholders": {
+      "n": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "timeSeconds": {
+    "message": "$N$ seconds",
+    "description": "Spoken time, plural.",
+    "placeholders": {
+      "n": {
+        "content": "$1",
+        "example": "30"
+      }
+    }
+  },
+  "timeShortHours": {
+    "message": "$N$ h",
+    "description": "Short duration unit for hours.",
+    "placeholders": {
+      "n": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "timeShortMinutes": {
+    "message": "$N$ min",
+    "description": "Short duration unit for minutes.",
+    "placeholders": {
+      "n": {
+        "content": "$1",
+        "example": "5"
+      }
+    }
+  },
+  "timeShortSeconds": {
+    "message": "$N$ s",
+    "description": "Short duration unit for seconds.",
+    "placeholders": {
+      "n": {
+        "content": "$1",
+        "example": "12.5"
+      }
+    }
+  },
+  "recordUnsupported": {
+    "message": "This browser can't record this video.",
+    "description": "Recorder: shown when a real-time recording cannot start or stops early."
+  },
+  "recordCors": {
+    "message": "This video can't be recorded because its site doesn't allow it.",
+    "description": "Recorder: shown when a real-time recording cannot start or stops early."
+  },
+  "recordCancelled": {
+    "message": "Recording cancelled.",
+    "description": "Recorder: shown when a real-time recording cannot start or stops early."
+  },
+  "recordTabHidden": {
+    "message": "Recording stopped because the tab was hidden. Keep the tab open and try again.",
+    "description": "Recorder: shown when a real-time recording cannot start or stops early."
+  },
+  "recordSourceChanged": {
+    "message": "Recording stopped because the video changed. Try again.",
+    "description": "Recorder: shown when a real-time recording cannot start or stops early."
+  },
+  "recordUserSeeked": {
+    "message": "Recording stopped because the video was moved. Leave the player alone while recording.",
+    "description": "Recorder: shown when a real-time recording cannot start or stops early."
+  },
+  "recordStalled": {
+    "message": "Recording stopped because the video stopped loading. Try again.",
+    "description": "Recorder: shown when a real-time recording cannot start or stops early."
+  },
+  "recordNeedsPlay": {
+    "message": "The video must be playing to record. Press play, then save again.",
+    "description": "Recorder: shown when a real-time recording cannot start or stops early."
+  },
+  "recordSeekFailed": {
+    "message": "The video couldn't jump to the start of the clip. Try again.",
+    "description": "Recorder: shown when a real-time recording cannot start or stops early."
+  },
+  "recordFailed": {
+    "message": "Recording failed. Try again.",
+    "description": "Recorder: shown when a real-time recording cannot start or stops early."
+  },
+  "popupAllSitesAdds": {
+    "message": "Shows a Clip button on videos, and works in embedded players and on sites that block copying. Chrome asks you to let Momentsnip read and change data on all websites.",
+    "description": "Help text under the Work on all sites switch while it is off: what it adds, and the access Chrome will ask for."
+  },
+  "popupHandoffInvalidHttp": {
+    "message": "Enter a full address that starts with http:// or https://, or leave it empty.",
+    "description": "The ReplayForge URL field holds something that is not an http or https address."
+  },
+  "popupAllSitesOff": {
+    "message": "Couldn't turn it off. Try again.",
+    "description": "Removing the all-sites permission failed."
+  },
+  "popupHandoffSaveFailed": {
+    "message": "The address could not be saved. Try again.",
+    "description": "Writing the ReplayForge URL to Chrome storage failed."
+  },
+  "modeDetailJoin": {
+    "message": "$FORMAT$ · $QUALITY$",
+    "description": "Detail next to Fast copy: the stream format and the quality, e.g. \"HLS · 1080p\".",
+    "placeholders": {
+      "format": {
+        "content": "$1",
+        "example": "HLS"
+      },
+      "quality": {
+        "content": "$2",
+        "example": "1080p"
+      }
+    }
+  },
+  "modeRecordDetail": {
+    "message": "takes $LENGTH$",
+    "description": "Detail next to Real-time recording: how long recording takes, which is the length of the clip.",
+    "placeholders": {
+      "length": {
+        "content": "$1",
+        "example": "30 s"
+      }
+    }
+  },
+  "toastSavedMakeLimit": {
+    "message": "Saved $FILE$ to Downloads. It is longer than the 60 seconds Make accepts.",
+    "description": "As toastSavedHandoff, for a clip longer than Make accepts. The save itself is fine; Make keeps its own rules.",
+    "placeholders": {
+      "file": {
+        "content": "$1",
+        "example": "clip-my-stream-4m30s-5m00s.mp4"
+      }
+    }
+  },
+  "toastStartedMakeLimit": {
+    "message": "Download started: $FILE$. It is longer than the 60 seconds Make accepts.",
+    "description": "As toastStartedHandoff, for a clip longer than Make accepts.",
+    "placeholders": {
+      "file": {
+        "content": "$1",
+        "example": "clip-my-stream-4m30s-5m00s.mp4"
+      }
+    }
+  },
+  "noticeMakeLimit": {
+    "message": "Make accepts videos up to 60 seconds and 100 MB. This clip still saves to Downloads.",
+    "description": "Info line while a ReplayForge address is set and the selection is longer than Make accepts. Saving is not blocked; Make keeps its own rules."
+  },
+  "popupStatusOnClick": {
+    "message": "Momentsnip looks at a tab only when you click this button or use the shortcut.",
+    "description": "Popup, under the main button, while Work on all sites is off: when Momentsnip reads the current tab."
+  },
+  "popupStatusAllSites": {
+    "message": "Work on all sites is on, so Momentsnip runs on every site you open, not only when you click.",
+    "description": "Popup, under the main button, while Work on all sites is on."
+  },
+  "popupAllSitesOn": {
+    "message": "Hover a video for its Clip button. Momentsnip can read and change data on all websites until you turn this off.",
+    "description": "Help text under the Work on all sites switch while it is on: the access it holds, and how to remove it."
+  },
+  "popupMakeTitle": {
+    "message": "Make",
+    "description": "Popup: heading of the optional hand-off to Make, ReplayForge's editor. Product name; keep it."
+  },
+  "popupMakeOff": {
+    "message": "Add an Open Make button after each save. Make is ReplayForge's clip editor.",
+    "description": "Popup, Make group, while no ReplayForge address is set."
+  },
+  "popupMakeOn": {
+    "message": "Open Make goes to $URL$",
+    "description": "Popup, Make group: where the Open Make button goes (the saved address + /editor).",
+    "placeholders": {
+      "url": {
+        "content": "$1",
+        "example": "http://localhost:8096/editor"
+      }
+    }
+  },
+  "popupMakeSetUp": {
+    "message": "Set up Make",
+    "description": "Popup: opens the ReplayForge address field when none is set."
+  },
+  "popupMakeEdit": {
+    "message": "Edit",
+    "description": "Popup: opens the ReplayForge address field to change the saved address."
+  },
+  "popupMakeDone": {
+    "message": "Done",
+    "description": "Popup: closes the ReplayForge address field."
+  },
+  "popupMakeRemove": {
+    "message": "Remove",
+    "description": "Popup: clears the saved ReplayForge address, which removes the Open Make button."
+  },
+  "popupMakeRemoved": {
+    "message": "Open Make button removed.",
+    "description": "Popup: the ReplayForge address was cleared."
+  }
+}

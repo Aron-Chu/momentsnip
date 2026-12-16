@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring workshop, session 3 - Riverbend Video</title>
+<!-- Momentsnip mockup A, "Wave bar". Host page + states strip are mockup scaffolding;
+     the product UI is ONLY the <script id="momentsnip"> block (CSS lives inside it, in a closed shadow root). -->
+<style id="host-css">
+  :root { color-scheme: dark; --pg:#0f0f12; --pg2:#18181c; --ink:#ececf1; --ink2:#a6a6b0; --line:#2a2a31; }
+  body.light { color-scheme: light; --pg:#f6f6f8; --pg2:#ffffff; --ink:#17171c; --ink2:#5b5b66; --line:#dcdce3; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--pg); color:var(--ink); font:15px/1.5 Georgia, "Times New Roman", serif; }
+  body.busy { background:
+      repeating-linear-gradient(115deg, #ffe14d 0 28px, #ff4fa3 28px 56px, #34e1ff 56px 84px, #ffffff 84px 112px); }
+  body.busy video { filter: brightness(1.45) saturate(1.6); }
+  body.busy .site, body.busy main > *:not(.player), body.busy .strip { background: rgb(255 255 255 / .82); color:#111; }
+  .site { display:flex; align-items:center; gap:24px; padding:12px 24px; border-bottom:1px solid var(--line); background:var(--pg2); }
+  .site b { font: 700 20px/1 Georgia, serif; letter-spacing:-.01em; }
+  .site input { flex:1; max-width:420px; height:34px; border:1px solid var(--line); border-radius:17px; padding:0 14px; background:var(--pg); color:var(--ink); }
+  .site nav { color:var(--ink2); font-size:14px; }
+  main { display:grid; grid-template-columns:minmax(0, 1fr) 280px; gap:24px; max-width:1280px; margin:0 auto; padding:20px 24px 8px; }
+  .player { grid-column:1; background:#000; border-radius:10px; overflow:hidden; aspect-ratio:16/9; }
+  .player video { display:block; width:100%; height:100%; }
+  .info { grid-column:1; }
+  .info h1 { font-size:22px; margin:4px 0 6px; }
+  .info p { color:var(--ink2); margin:6px 0; }
+  aside { grid-column:2; grid-row:1 / span 2; }
+  aside h2 { font-size:15px; margin:0 0 10px; }
+  .rel { display:flex; gap:10px; margin-bottom:12px; font-size:13px; }
+  .rel i { flex:0 0 112px; height:63px; border-radius:6px; background:linear-gradient(135deg,#3b4a6b,#a86d4a); }
+  .rel:nth-child(3) i { background:linear-gradient(135deg,#4a6b3b,#d8c25a); }
+  .rel:nth-child(4) i { background:linear-gradient(135deg,#6b3b5e,#5a9ad8); }
+  @media (max-width: 760px) { main { grid-template-columns:1fr; padding:12px; } aside { grid-column:1; grid-row:auto; } .site nav, .site input { display:none; } }
+  /* states strip: mockup controls, deliberately plain and NOT product UI */
+  .strip { max-width:1280px; margin:16px auto 40px; padding:12px 24px; border:2px dashed #888; font:13px/1.4 Consolas, monospace; background:var(--pg2); }
+  .strip h2 { font:700 13px/1 Consolas, monospace; margin:0 0 8px; }
+  .strip button { font:12px Consolas, monospace; margin:2px; padding:4px 8px; background:#ddd; color:#111; border:1px solid #777; border-radius:0; cursor:pointer; }
+  .strip button[aria-pressed="true"] { background:#333; color:#fff; }
+</style>
+</head>
+<body>
+<header class="site"><b>Riverbend</b><input type="search" placeholder="Search videos" aria-label="Search videos"><nav>Home · Library · Upload</nav></header>
+<main>
+  <div class="player"><video id="v" src="../../../spike/media/faststart.mp4" muted playsinline preload="auto"></video></div>
+  <div class="info">
+    <h1>Spring workshop, session 3: lighting a small set</h1>
+    <p>Riverbend Studio · 2,140 views · 3 days ago</p>
+    <p>We rebuild the key light from scratch, then swap it for a single bounce card and compare. Chapters are in the description below.</p>
+  </div>
+  <aside>
+    <h2>Up next</h2>
+    <div class="rel"><i></i><span>Session 2: choosing a lens for interviews</span></div>
+    <div class="rel"><i></i><span>Gaffer tape, ranked</span></div>
+    <div class="rel"><i></i><span>Session 4: sound on a budget</span></div>
+  </aside>
+</main>
+
+<section class="strip" aria-label="Mockup controls, not part of Momentsnip">
+  <h2>Mockup controls (not part of Momentsnip)</h2>
+  <div>
+    page: <button data-page="light" aria-pressed="false">light page</button><button data-page="busy" aria-pressed="false">busy/bright backdrop</button>
+    · entry: <button data-f="pill">show hover pill</button><button data-f="invoke">invoke (Alt+Shift+C)</button>
+    · source: <button data-f="mode">flip Fast copy / Records in real time</button><button data-f="hls" aria-pressed="false">HLS source (6 s segments)</button>
+  </div>
+  <div>
+    force state: <button data-f="drm">DRM stop</button><button data-f="blocked">blocked host</button><button data-f="source">source blocked by page</button><button data-f="recording">recording in progress</button><button data-f="short">range too short</button><button data-f="long">range too long (demo limit 20 s)</button><button data-f="saving">saving</button><button data-f="saved">saved</button><button data-f="neterr">network error</button><button data-f="reset">reset</button>
+  </div>
+</section>
+
+<script id="momentsnip">
+/* ===== Momentsnip product UI (what bar.js + picker.js would inject). Framework-free, one closed shadow root. ===== */
+(() => {
+'use strict';
+const CSS = `
+:host{all:initial;--ac:#8b5cf6;--acs:#7c3aed;--acl:#a78bfa;--soft:#c4b5fd;--ink:#ddd6fe;--tx:#fafafc;--tx2:#a1a1b2;--tx3:#9090a5;
+--bd:#3f3f50;--sb:rgba(139,92,246,.35);--ok:#86efac;--warn:#fdba74;--bad:#f87171;--focus:rgba(196,181,253,.95);
+--f:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+--eo:cubic-bezier(.2,0,0,1);--ei:cubic-bezier(.4,0,1,1);--ex:cubic-bezier(.16,1,.3,1)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+.L{position:fixed;inset:0;pointer-events:none;font:500 13px/1.35 var(--f);color:var(--tx);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer;margin:0}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+@keyframes in{from{opacity:0;translate:0 4px}}@keyframes fd{from{opacity:0}}
+.ol{position:fixed;border:1.5px solid var(--ac);border-radius:8px;box-shadow:0 0 0 1px rgb(0 0 0/.4);animation:fd 180ms var(--eo) both}
+.pill{position:fixed;pointer-events:auto;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px 0 11px;border-radius:999px;
+ border:1px solid rgb(255 255 255/.16);background:var(--acs);color:#fff;font-weight:600;box-shadow:0 8px 24px rgb(0 0 0/.45);
+ animation:in 180ms var(--eo) both;transition:filter 140ms,scale 100ms var(--eo)}
+.pill:hover{filter:brightness(.88)}.pill:active,.btn:active{scale:.97}
+.bar{position:fixed;pointer-events:auto;display:grid;gap:6px;padding:10px 12px 10px;border-radius:14px;border:1px solid var(--sb);
+ background:rgb(16 14 24/.9);-webkit-backdrop-filter:blur(18px) saturate(1.45);backdrop-filter:blur(18px) saturate(1.45);
+ box-shadow:0 22px 60px rgba(0,0,0,.55),inset 0 1px 0 rgb(255 255 255/.06);animation:in 180ms var(--eo) both}
+.tl{position:relative;height:52px;direction:ltr;touch-action:pan-y;cursor:crosshair;user-select:none;-webkit-user-select:none}
+.tl canvas{display:block;width:100%;height:100%}
+.chip{position:absolute;left:0;top:-40px;height:24px;padding:0 8px;border-radius:999px;background:#111117;border:1px solid var(--sb);
+ font-size:12px;font-weight:600;line-height:22px;white-space:nowrap;pointer-events:none;transition:opacity 130ms var(--ei),border-color 140ms}
+.chip.hot{border-color:var(--soft)}.nchip{z-index:1;color:var(--tx2);border-color:rgb(255 255 255/.18);opacity:0}.nchip.on{opacity:1;transition-timing-function:var(--eo)}
+.h{position:absolute;left:0;top:0;width:24px;height:38px;display:grid;place-items:center;cursor:ew-resize;outline:none;opacity:0;
+ transition:opacity 180ms var(--eo)}
+.h i{position:relative;width:10px;height:28px;border-radius:5px;background:var(--soft);box-shadow:0 0 0 2px #120f1c;transition:scale 180ms var(--ex)}
+.h i::before,.h i::after{content:"";position:absolute;top:9px;left:2.6px;width:1.5px;height:10px;background:#241a45}.h i::after{left:5.9px}
+.done .h{opacity:1}.live .h{opacity:0;transition-duration:90ms}.h:focus-visible{opacity:1}
+.h:focus-visible i{outline:2px solid var(--focus);outline-offset:3px}.h:hover i{scale:1.08}
+.lock .tl{cursor:default}.lock .h{visibility:hidden}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:34px}
+.brand{display:inline-flex;align-items:center;gap:6px;font-weight:700}
+.read{display:inline-flex;align-items:baseline;gap:8px;color:var(--tx2);font-size:12px;white-space:nowrap}
+.read b{color:var(--tx);font-size:14px;font-weight:700}.read b[data-t]{color:var(--warn)}
+.msg{flex:1 1 150px;min-width:0;font-size:12px;color:var(--tx3)}.msg[data-t=warn]{color:var(--warn)}.msg[data-t=bad]{color:var(--bad)}
+.msg[data-t=bad],.msg[data-t=warn]{font-weight:600}.msg svg{vertical-align:-2px;margin-right:6px}
+.end{display:flex;align-items:center;gap:8px;margin-left:auto}
+.mode{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--soft);white-space:nowrap}
+.mode::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}.mode[data-m=rec]{color:var(--warn)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:34px;padding:0 14px;border-radius:9px;border:1px solid transparent;
+ font-size:13px;font-weight:600;white-space:nowrap;transition:filter 140ms,background-color 140ms,color 140ms,scale 100ms var(--eo)}
+.quiet{background:none;border-color:var(--bd);color:var(--tx2)}.quiet:hover{background:rgb(255 255 255/.08);border-color:rgb(255 255 255/.2);color:var(--tx)}
+.play{height:30px;padding:0 11px}.quiet:disabled{opacity:.45;cursor:not-allowed;background:none}
+.ico{width:34px;padding:0;background:rgb(255 255 255/.04);border-color:rgb(255 255 255/.1);color:var(--tx2)}.ico:hover{color:var(--tx);background:rgb(255 255 255/.1)}
+.pri{position:relative;overflow:hidden;min-width:118px;background:var(--acs);color:#fff}.pri:hover{filter:brightness(.88)}
+.pri:disabled{opacity:.45;cursor:not-allowed;filter:none;scale:none}
+.pri .fill{position:absolute;inset:0;background:var(--acs);transform-origin:left;transform:scaleX(var(--p,1))}.pri .lbl{position:relative}
+.pri[aria-busy=true]{background:rgb(124 58 237/.3);cursor:progress;filter:none}
+.toast{position:fixed;pointer-events:auto;display:flex;align-items:center;gap:10px;max-width:min(560px,calc(100vw - 24px));padding:8px 10px;
+ border-radius:10px;background:#1d1d27;border:1px solid rgb(255 255 255/.14);box-shadow:0 8px 24px rgb(0 0 0/.5);font-size:12px;color:#e4e4e7;
+ opacity:0;visibility:hidden;translate:0 6px;transition:opacity 140ms var(--ei),translate 140ms var(--ei),visibility 0s 140ms}
+.toast.on{opacity:1;visibility:visible;translate:0 0;transition:opacity 180ms var(--eo),translate 180ms var(--eo)}
+.toast svg{flex:none;color:var(--ok)}.tt{overflow-wrap:anywhere}.tt b{font-weight:700;color:var(--tx)}
+.act{flex:none;background:none;border:0;padding:4px 2px;color:var(--ink);font-size:12px;font-weight:800}.act:hover{text-decoration:underline}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.bar[data-phase=stop] :is(.tl,.read,.play,.mode,.save){display:none}
+@media (pointer:coarse){.btn,.pill{height:44px}.ico{width:44px}.h{width:44px}}
+@media (prefers-reduced-transparency:reduce){.bar{background:#111117;-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media (prefers-reduced-motion:reduce){@keyframes in{from{opacity:0}}.toast{translate:none!important}.btn:active,.pill:active{scale:none}.h i{transition:none}}
+@media (forced-colors:active){.h i{background:Highlight}.bar,.chip,.toast{border-color:CanvasText}}`;
+const I = {
+  mark:'<svg viewBox="0 0 64 64" width="18" height="18" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#050608"/><path d="M6 49H14L18.5 33L23 46L28.5 20L32 5L35.5 20L41 46L45.5 33L50 49H58" fill="none" stroke="#2dd4bf" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+  x:'<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  play:'<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z" fill="currentColor"/></svg>',
+  stop:'<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="2.5" width="7" height="7" rx="1.2" fill="currentColor"/></svg>',
+  clip:'<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4.5 2.5h-2v9h2M9.5 2.5h2v9h-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  lock:'<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2.5" y="6" width="9" height="6.5" rx="1.5" fill="currentColor"/><path d="M4.5 6V4.5a2.5 2.5 0 0 1 5 0V6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
+  ok:'<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+};
+const HTML = `<div class="L"><div class="ol" hidden></div>
+<button class="pill" type="button" hidden>${I.clip}<span>Clip</span></button>
+<section class="bar" aria-label="Momentsnip" hidden><div class="tl">
+<canvas aria-hidden="true"></canvas><span class="chip nchip" aria-hidden="true"></span><span class="chip ca" aria-hidden="true"></span><span class="chip cb" aria-hidden="true"></span>
+<div role="group" aria-label="Clip range"><div class="h ha" role="slider" tabindex="0" aria-label="Clip start"><i></i></div><div class="h hb" role="slider" tabindex="0" aria-label="Clip end"><i></i></div></div></div>
+<div class="meta"><span class="brand">${I.mark}<span>Momentsnip</span></span><span class="read"><b class="dur"></b><span class="io"></span></span>
+<button class="btn quiet play" type="button"></button><span class="msg"></span>
+<span class="end"><span class="mode"></span><button class="btn quiet cancel" type="button" hidden>Cancel</button><button class="btn ico close" type="button" aria-label="Close Momentsnip">${I.x}</button><button class="btn pri save" type="button"><span class="fill"></span><span class="lbl"></span></button></span></div></section>
+<div class="toast" role="status"><span class="ti">${I.ok}</span><span class="tt"></span><button class="act" type="button">Open ReplayForge editor</button></div>
+<span class="sr" aria-live="polite"></span><span class="sr" role="alert"></span></div>`;
+
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+const RIGHTS = 'Only clip video you have the right to use.';
+const MAX = { copy: 600, rec: 300 };
+const BASE = 34, PAD = 12, SLOT = 5, FONT = '500 11px ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const ease = k => k >= 1 ? 1 : (1 - Math.pow(2, -10 * k)) / (1 - 1 / 1024); // ~ cubic-bezier(.16,1,.3,1)
+const rb = d => (1 - 1 / (d * 0.55 / 24 + 1)) * 24;
+const fmt = t => { const d = Math.round(Math.max(0, t) * 10), m = Math.floor(d / 600), s = (d % 600) / 10; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); };
+const fmtR = t => { const m = Math.floor(t / 60), s = Math.round(t % 60); return m + ':' + (s < 10 ? '0' : '') + s; };
+const fmtLen = d => d < 60 ? d.toFixed(1) + ' s' : fmt(d);
+const say = t => { const d = Math.round(t * 10) / 10, m = Math.floor(d / 60), s = +(d - m * 60).toFixed(1); return (m ? m + (m > 1 ? ' minutes ' : ' minute ') : '') + s + ' seconds'; };
+const mult = (t0, t1, s) => Math.ceil(t0 / s - 1e-9) * s < t1;
+
+let host, R, $, v, st, raf = 0, offs = [];
+const tw = x => ({ x, to: x, a: x, t0: 0, ms: 0 });
+const go = (T, x, ms = 180) => { if (RM.matches || !ms) { T.x = T.to = x; T.ms = 0; return; } T.a = T.x; T.to = x; T.t0 = performance.now(); T.ms = ms; };
+const jump = (T, x) => { T.x = T.to = x; T.ms = 0; };
+const step = (T, now) => { if (!T.ms) return false; const k = Math.min(1, (now - T.t0) / T.ms); T.x = T.a + (T.to - T.a) * ease(k); if (k >= 1) { T.x = T.to; T.ms = 0; } return true; };
+const on = (t, ev, f, o) => { t.addEventListener(ev, f, o); offs.push(() => t.removeEventListener(ev, f, o)); };
+const kick = () => { if (!raf && st) raf = requestAnimationFrame(frame); };
+
+function mount() {
+  if (host) return;
+  host = document.createElement('momentsnip-ui');
+  host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none';
+  R = host.attachShadow({ mode: 'closed' });
+  R.innerHTML = `<style>${CSS}</style>${HTML}`;
+  const q = s => R.querySelector(s);
+  $ = { ol: q('.ol'), pill: q('.pill'), bar: q('.bar'), tl: q('.tl'), cv: q('canvas'), nc: q('.nchip'), ca: q('.ca'), cb: q('.cb'),
+    ha: q('.ha'), hb: q('.hb'), dur: q('.dur'), io: q('.io'), play: q('.play'), msg: q('.msg'), mode: q('.mode'), cancel: q('.cancel'),
+    close: q('.close'), save: q('.save'), lbl: q('.lbl'), toast: q('.toast'), tt: q('.tt'), act: q('.act'), live: q('[aria-live]'), alert: q('[role=alert]') };
+  $.ctx = $.cv.getContext('2d');
+  document.documentElement.appendChild(host);
+  on(window, 'keydown', onWinKey, true);
+  on(window, 'scroll', place, { capture: true, passive: true });
+  on(window, 'resize', place, { passive: true });
+}
+function unmount() {
+  offs.forEach(f => f()); offs = []; if (st && st.ro) st.ro.disconnect();
+  clearInterval(st && st.job); clearTimeout(st && st.tid); cancelAnimationFrame(raf); raf = 0;
+  host && host.remove(); host = R = $ = null;
+}
+function eligible(el) { const r = el.getBoundingClientRect(); return r.width >= 200 && r.height >= 112 && (el.duration > 0) && getComputedStyle(el).visibility !== 'hidden'; }
+
+/* ---------- picker / hover pill ---------- */
+function pill(video) {
+  mount(); v = video; st = st || { pick: true };
+  $.ol.hidden = $.pill.hidden = false;
+  $.pill.onclick = () => open(video);
+  place();
+}
+function invoke() {
+  if (st && st.prev) return; // bar already open: keep the original player state
+  const vids = [...document.querySelectorAll('video')].filter(eligible);
+  if (vids.length === 1) return open(vids[0]);
+  if (vids.length > 1) return vids.forEach(pill); // v0.1: one pill per video (mockup has one)
+  mount(); st = { pick: true }; toast('No video on this page that Momentsnip can clip.', 0);
+}
+
+/* ---------- bar ---------- */
+function open(video) {
+  mount(); v = video;
+  const c = v.currentTime, [a, b] = around(c);
+  st = { a: tw(c), b: tw(c), ov: tw(0), na: tw(0), nx: 0, mv: 'b', drag: null, drawT0: performance.now(), drawP: 0, seek: null,
+    phase: 'ready', mode: 'copy', src: 'ok', max: 0, msg: null, prog: 0, hls: false, stopAt: null, cache: {},
+    prev: { t: c, paused: v.paused, vol: v.volume, rate: v.playbackRate, focus: document.activeElement } };
+  go(st.a, a, 240); go(st.b, b, 240);
+  $.ol.hidden = $.pill.hidden = true; $.bar.hidden = false;
+  $.tl.classList.remove('done');
+  bindBar();
+  st.ro = new ResizeObserver(place); st.ro.observe(v); st.ro.observe($.tl);
+  ['progress', 'seeked', 'play', 'pause', 'timeupdate', 'emptied'].forEach(e => on(v, e, onVideo));
+  ui(); place();
+  $.ha.focus({ preventScroll: true });
+}
+const around = c => { const d = v.duration, a = clamp(c - 15, 0, Math.max(0, d - 30)); return [a, Math.min(d, a + 30)]; };
+function close() {
+  if (!st) return;
+  const p = st.prev;
+  if (v && p) { v.pause(); v.currentTime = p.t; v.volume = p.vol; v.playbackRate = p.rate; if (!p.paused) v.play(); }
+  const f = p && p.focus; unmount(); st = null;
+  if (f && f.isConnected && f.focus) f.focus({ preventScroll: true });
+}
+function onVideo(e) {
+  if (e.type === 'emptied' && st.phase === 'rec') return fail('The video changed while recording. Nothing was saved.');
+  if (e.type === 'pause' && st.phase === 'rec' && v.currentTime < st.b.to - 0.2) return fail('Recording stopped because the player paused. Nothing was saved.');
+  kick();
+}
+let bound = false;
+function bindBar() {
+  if (bound) return; bound = true; offs.push(() => { bound = false; });
+  const tl = $.tl;
+  on(tl, 'pointerdown', e => {
+    if (e.button !== 0 || st.phase !== 'ready') return;
+    const x = lx(e), h = e.target.closest('.h');
+    tl.setPointerCapture(e.pointerId);
+    st.drag = { downX: x, kind: h ? 'handle' : 'pending', end: h === $.ha ? 'a' : 'b', moved: false, save: [st.a.to, st.b.to] };
+    if (h) { h.focus({ preventScroll: true }); st.mv = st.drag.end; tl.classList.add('live'); e.preventDefault(); }
+    go(st.na, 0, 130); kick();
+  });
+  on(tl, 'pointermove', e => {
+    const x = lx(e), d = st.drag;
+    if (!d) { if (st.phase === 'ready' || st.phase === 'stop') { st.nx = x; go(st.na, 1, 120); kick(); } return; }
+    if (!d.moved && Math.abs(x - d.downX) > 5) d.moved = true;
+    if (d.kind === 'pending' && d.moved) { d.kind = 'draw'; d.anchor = toT(d.downX); jump(st.a, d.anchor); jump(st.b, d.anchor); tl.classList.add('live'); }
+    if (d.kind !== 'pending') drag(x);
+  });
+  const up = e => {
+    const d = st && st.drag; if (!d) return;
+    st.drag = null; $.tl.classList.remove('live');
+    if (d.kind === 'pending') { st.seek = toT(lx(e)); kick(); return; } // a click moves the playhead, keeps the range
+    settle(d.kind); go(st.ov, 0, 180); $.tl.classList.add('done'); kick();
+  };
+  on(tl, 'pointerup', up); on(tl, 'pointercancel', up);
+  on(tl, 'pointerleave', () => { go(st.na, 0, 130); kick(); });
+  [$.ha, $.hb].forEach(h => { on(h, 'keydown', onSliderKey); on(h, 'focus', kick); on(h, 'blur', kick); });
+  on($.bar, 'keydown', onBarKey);
+  $.play.onclick = playPart; $.close.onclick = close; $.cancel.onclick = cancel; $.save.onclick = save;
+  $.act.onclick = () => toast(null);
+}
+const geo = () => { const W = st.W || $.tl.clientWidth; return { W, x0: PAD, w: Math.max(1, W - 2 * PAD) }; };
+const X = t => PAD + t / v.duration * geo().w;
+const toT = x => clamp((x - PAD) / geo().w * v.duration, 0, v.duration);
+const lx = e => e.clientX - $.tl.getBoundingClientRect().left;
+const maxLen = () => st.max || MAX[st.mode];
+
+function drag(x) {
+  const d = st.drag, g = geo(), lo = g.x0, hi = g.x0 + g.w, M = maxLen();
+  let t = toT(x); st.hit = false;
+  if (d.kind === 'draw') {
+    const o = d.anchor; if (Math.abs(t - o) > M) { t = o + Math.sign(t - o) * M; st.hit = true; }
+    jump(st.a, Math.min(o, t)); jump(st.b, Math.max(o, t)); st.mv = t < o ? 'a' : 'b';
+  } else if (d.end === 'a') { t = clamp(t, st.b.to - M, st.b.to - 1); jump(st.a, t); }
+  else { t = clamp(t, st.a.to + 1, st.a.to + M); jump(st.b, t); }
+  jump(st.ov, x < lo ? -rb(lo - x) : x > hi ? rb(x - hi) : 0);
+  st.seek = st.mv === 'a' ? st.a.to : st.b.to; // live preview: the video shows the moving edge
+  ui(); kick();
+}
+function settle(kind) {
+  const pps = geo().w / v.duration, S = [0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60].find(s => s * pps >= 6) || 60, d = v.duration;
+  let a = st.a.to, b = st.b.to;
+  if (kind === 'draw') { a = Math.floor(a / S + 1e-6) * S; b = Math.ceil(b / S - 1e-6) * S; }
+  else if (st.mv === 'a') a = Math.round(a / S) * S; else b = Math.round(b / S) * S;
+  a = clamp(a, 0, d); b = clamp(b, 0, d);
+  if (b - a < 1) { if (st.mv === 'a') a = Math.max(0, b - 1); else b = Math.min(d, a + 1); }
+  if (b - a > maxLen()) { if (st.mv === 'a') a = b - maxLen(); else b = a + maxLen(); }
+  go(st.a, a); go(st.b, b);
+  st.seek = st.mv === 'a' ? a : b;
+  ui(); announce();
+}
+
+/* ---------- keyboard (REQUIREMENTS 5 + 8) ---------- */
+function onSliderKey(e) {
+  if (st.phase !== 'ready') return;
+  const isA = e.currentTarget === $.ha, k = e.key, d = v.duration, M = maxLen();
+  let t = isA ? st.a.to : st.b.to, n;
+  const lo = isA ? Math.max(0, st.b.to - M) : st.a.to + 1, hi = isA ? st.b.to - 1 : Math.min(d, st.a.to + M);
+  const big = e.shiftKey ? 1 : 0.1;
+  if (k === 'ArrowLeft' || k === 'ArrowDown') n = t - big; else if (k === 'ArrowRight' || k === 'ArrowUp') n = t + big;
+  else if (k === 'PageDown') n = t - 10; else if (k === 'PageUp') n = t + 10;
+  else if (k === 'Home') n = lo; else if (k === 'End') n = hi;
+  else if (k === 'Enter') { e.preventDefault(); return save(); }
+  else return;
+  e.preventDefault();
+  n = Math.round(clamp(n, lo, hi) * 10) / 10;
+  st.mv = isA ? 'a' : 'b'; jump(isA ? st.a : st.b, n); st.seek = n;
+  $.tl.classList.add('done'); ui(); announce(); kick();
+}
+function onBarKey(e) {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const k = e.key.toLowerCase(), onBtn = e.target.closest && e.target.closest('button');
+  if ((k === 'i' || k === 'o') && st.phase === 'ready') {
+    e.preventDefault();
+    const c = v.currentTime, len = st.b.to - st.a.to, d = v.duration;
+    if (k === 'i') { const a = Math.min(c, d - 1); jump(st.a, a); if (st.b.to < a + 1 || st.b.to - a > maxLen()) jump(st.b, Math.min(d, a + len)); st.mv = 'a'; }
+    else { const b = Math.max(c, 1); jump(st.b, b); if (st.a.to > b - 1 || b - st.a.to > maxLen()) jump(st.a, Math.max(0, b - len)); st.mv = 'b'; }
+    $.tl.classList.add('done'); ui(); announce(); kick();
+  } else if (k === ' ' && !onBtn && st.phase === 'ready') { e.preventDefault(); playPart(); }
+}
+function onWinKey(e) {
+  if (e.key !== 'Escape' || !st) return;
+  e.preventDefault(); e.stopPropagation();
+  if (st.drag) { const [a, b] = st.drag.save; st.drag = null; $.tl.classList.remove('live'); go(st.a, a); go(st.b, b); go(st.ov, 0); kick(); return; }
+  if (st.phase === 'save' || st.phase === 'rec') return cancel();
+  close();
+}
+
+/* ---------- actions ---------- */
+function playPart() {
+  if (st.stopAt != null) { v.pause(); st.stopAt = null; return ui(); }
+  st.stopAt = st.b.to; v.currentTime = st.a.to; v.play(); ui(); kick();
+}
+const okLen = () => { const L = st.b.to - st.a.to; return L >= 1 - 1e-6 && L <= maxLen() + 1e-6; };
+function save() {
+  if (st.phase !== 'ready' || !okLen()) return;
+  if (st.mode === 'rec') return record();
+  st.phase = 'save'; st.prog = 0; st.msg = null; ui();
+  let p = 0; // simulated engine: playlist, covering segments, mux
+  st.job = setInterval(() => {
+    p = Math.min(1, p + 0.03 + Math.random() * 0.03);
+    if (st.failAt && p >= st.failAt) { clearInterval(st.job); const at = Math.round(st.failAt * 100); st.failAt = 0; return fail(`The connection dropped at ${at}%. Nothing was saved.`, 'Try again'); }
+    st.prog = p; ui();
+    if (p >= 1) { clearInterval(st.job); done('mp4'); }
+  }, 90);
+}
+function record() {
+  st.phase = 'rec'; st.prog = 0; st.msg = null; st.stopAt = null;
+  v.currentTime = st.a.to; v.play(); ui(); kick();
+}
+function cancel() {
+  clearInterval(st.job);
+  if (st.phase === 'rec') { st.phase = 'ready'; v.pause(); }
+  st.phase = 'ready'; st.msg = { t: 'Cancelled. Nothing was saved.' }; ui();
+}
+function fail(text, retry) {
+  clearInterval(st.job); if (st.phase === 'rec') v.pause();
+  st.phase = 'ready'; st.msg = { t: text, tone: 'bad', retry }; $.alert.textContent = text; ui();
+}
+function done(ext) {
+  const slug = document.title.split(' - ')[0].toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  const tag = t => Math.floor(t / 60) + 'm' + String(Math.round(t % 60)).padStart(2, '0') + 's';
+  const name = `clip-${slug}-${tag(st.a.to)}-${tag(st.b.to)}.${ext}`;
+  if (st.phase === 'rec') { v.pause(); v.currentTime = st.prev.t; }
+  st.phase = 'ready'; st.msg = null; ui();
+  toast(`Saved <b>${name}</b> to Downloads.`, 1);
+  $.live.textContent = 'Clip saved.';
+}
+function toast(html, act) {
+  if (!$) return;
+  clearTimeout(st.tid);
+  if (!html) { $.toast.classList.remove('on'); return; }
+  $.tt.innerHTML = html; $.act.hidden = !act; $.toast.firstElementChild.hidden = !act;
+  $.toast.classList.add('on'); place();
+  st.tid = setTimeout(() => $.toast && $.toast.classList.remove('on'), 6000);
+}
+let annT;
+function announce() {
+  clearTimeout(annT);
+  annT = setTimeout(() => { if (st && $) $.live.textContent = `Start ${fmt(st.a.to)}, end ${fmt(st.b.to)}, ${fmtLen(st.b.to - st.a.to)}.`; }, 500);
+}
+function stopState(text) { if (!st || !st.prev) open(v); st.phase = 'stop'; st.msg = { t: text, tone: 'bad', lock: 1 }; $.alert.textContent = text; ui(); place(); }
+
+/* ---------- render: DOM text/state (on change only) ---------- */
+const setT = (el, s) => { if (el.textContent !== s) el.textContent = s; };
+function ui() {
+  if (!$ || !st.prev) return;
+  const a = st.a.to, b = st.b.to, L = b - a, M = maxLen(), rec = st.mode === 'rec', ph = st.phase, busy = ph === 'save' || ph === 'rec';
+  $.bar.dataset.phase = ph; $.bar.classList.toggle('lock', ph !== 'ready');
+  setT($.dur, fmtLen(L)); setT($.io, fmt(a) + ' – ' + fmt(b));
+  const bad = L < 1 - 1e-6 ? 'short' : L > M + 1e-6 ? 'long' : '';
+  bad ? $.dur.dataset.t = 1 : delete $.dur.dataset.t;
+  $.mode.dataset.m = rec ? 'rec' : 'copy'; setT($.mode, rec ? 'Records in real time' : 'Fast copy');
+  $.play.innerHTML = (st.stopAt != null ? I.stop + 'Stop' : I.play + 'Play part'); $.play.hidden = busy;
+  $.cancel.hidden = !busy; $.close.hidden = busy;
+  let m = st.msg, tone = m && m.tone, txt = m && m.t;
+  if (ph === 'save') { txt = 'Copying only the part you picked.'; tone = ''; }
+  else if (ph === 'rec') { txt = 'Keep this tab open and leave the player alone.'; tone = 'warn'; }
+  else if (!m && bad === 'short') { txt = 'A clip needs at least 1 second. Drag an edge out.'; tone = 'warn'; }
+  else if (!m && bad === 'long') { txt = `${rec ? 'Recording' : 'Fast copy'} saves up to ${fmtLen(M)}${st.max ? ' (demo limit)' : ''}. Shorten it by ${fmtLen(L - M)}.`; tone = 'warn'; }
+  else if (!m && st.hit) { txt = `That is the longest clip: ${fmtLen(M)}.`; tone = 'warn'; }
+  else if (!m && st.src === 'blocked' && rec) { txt = `This page blocks copying its video. Momentsnip can record it instead: ${fmtLen(L)} takes ${fmtLen(L)}.`; tone = 'warn'; }
+  else if (!m && rec) { txt = `Records in real time: this clip takes ${fmtLen(L)}. ${RIGHTS}`; tone = ''; }
+  else if (!m) { txt = RIGHTS; tone = ''; }
+  $.msg.innerHTML = (m && m.lock ? I.lock : '') ; $.msg.append(txt);
+  tone ? $.msg.dataset.t = tone : delete $.msg.dataset.t;
+  const s = $.save; s.setAttribute('aria-busy', busy); s.disabled = ph === 'ready' && !!bad;
+  s.style.setProperty('--p', busy ? st.prog.toFixed(3) : 1);
+  setT($.lbl, ph === 'save' ? `Saving ${Math.round(st.prog * 100)}%` : ph === 'rec' ? `Recording ${fmtR(st.prog * L)} / ${fmtR(L)}`
+    : m && m.retry ? m.retry : rec ? (st.src === 'blocked' ? 'Record instead' : 'Record clip') : 'Save clip');
+  aria($.ha, a, Math.max(0, b - M), b - 1); aria($.hb, b, a + 1, Math.min(v.duration, a + M));
+}
+function aria(h, val, lo, hi) {
+  const c = [val.toFixed(1), Math.max(0, lo).toFixed(1), hi.toFixed(1), say(val)].join();
+  if (h._c === c) return; h._c = c;
+  h.setAttribute('aria-valuenow', val.toFixed(1)); h.setAttribute('aria-valuemin', Math.max(0, lo).toFixed(1));
+  h.setAttribute('aria-valuemax', hi.toFixed(1)); h.setAttribute('aria-valuetext', say(val));
+}
+
+/* ---------- placement: docked to the video's bottom edge, else the viewport bottom ---------- */
+function place() {
+  if (!$ || !v) return;
+  const r = v.getBoundingClientRect(), vw = innerWidth, vh = innerHeight;
+  $.ol.style.cssText = `left:${r.left - 3}px;top:${r.top - 3}px;width:${r.width + 6}px;height:${r.height + 6}px`;
+  $.pill.style.cssText = `left:${r.right - 84}px;top:${Math.max(8, r.top + 12)}px`;
+  if (!$.bar.hidden) {
+    const bh0 = $.bar.offsetHeight || 110, docked = r.width >= 320 && r.bottom >= 180 && r.top < vh - bh0;
+    const inside = docked && r.height >= bh0 * 2.6 && r.bottom <= vh, below = docked && !inside && r.bottom + bh0 + 8 <= vh;
+    const w = inside ? r.width - 16 : below ? r.width : Math.min(860, vw - 16), left = inside ? r.left + 8 : below ? r.left : (vw - w) / 2;
+    const bottom = inside ? vh - r.bottom + 8 : below ? vh - r.bottom - 6 - bh0 : 8;
+    $.bar.style.cssText = `left:${left}px;width:${w}px;bottom:${bottom}px`;
+    const bh = $.bar.offsetHeight, tw = Math.min(560, vw - 24);
+    $.toast.style.cssText = `right:${Math.max(12, vw - left - w)}px;bottom:${bottom + bh + 48}px;max-width:${tw}px`;
+    if (st && st.prev) { st.W = $.tl.clientWidth; const dpr = Math.min(2, devicePixelRatio || 1);
+      if ($.cv.width !== Math.round(st.W * dpr)) { $.cv.width = Math.round(st.W * dpr); $.cv.height = Math.round(52 * dpr); } st.dpr = dpr; }
+  } else $.toast.style.cssText = `left:50%;translate:-50% 0;bottom:24px`;
+  kick();
+}
+
+/* ---------- the one animation loop: runs only while something moves ---------- */
+function frame(now) {
+  raf = 0; if (!st || !st.prev || !$) return;
+  let more = step(st.a, now) | step(st.b, now) | step(st.ov, now) | step(st.na, now);
+  if (st.drawP < 1) { st.drawP = RM.matches ? 1 : Math.min(1, (now - st.drawT0) / 240); more = 1; if (st.drawP >= 1) $.tl.classList.add('done'); }
+  if (st.seek != null) { if (!v.seeking) { v.currentTime = st.seek; st.seek = null; } more = 1; }
+  if (!v.paused) {
+    more = 1;
+    if (st.stopAt != null && v.currentTime >= st.stopAt) { v.pause(); st.stopAt = null; ui(); }
+    if (st.phase === 'rec') { st.prog = clamp((v.currentTime - st.a.to) / (st.b.to - st.a.to), 0, 1); ui(); if (v.currentTime >= st.b.to) done('webm'); }
+  }
+  draw();
+  if (more) kick();
+}
+function draw() {
+  const c = $.ctx, W = st.W || 1, dpr = st.dpr || 1, d = v.duration, g = geo(), pps = g.w / d;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, 52);
+  const xa = X(st.a.x) + (st.mv === 'a' ? st.ov.x : 0), xb = X(st.b.x) + (st.mv === 'b' ? st.ov.x : 0), p = st.drawP;
+  // range wash under the bars
+  c.fillStyle = 'rgba(139,92,246,.16)'; c.beginPath(); c.roundRect(xa, 0, Math.max(0, xb - xa), BASE + 6, 6); c.fill();
+  // bar field: height = ruler rhythm x loaded state; lit inside the range, 0.36 outside
+  const major = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600].find(s => s * pps >= 72) || 3600;
+  const buf = v.buffered, n = Math.floor(g.w / SLOT), inBuf = t => { for (let i = 0; i < buf.length; i++) if (t >= buf.start(i) && t <= buf.end(i)) return true; return false; };
+  for (let i = 0; i < n; i++) {
+    const t0 = i * SLOT / pps, t1 = (i + 1) * SLOT / pps, x = PAD + i * SLOT + 1, cx = x + 1.5;
+    const rh = mult(t0, t1, major) ? 1 : mult(t0, t1, major / 2) ? 0.74 : mult(t0, t1, major / 4) ? 0.58 : 0.44;
+    const loaded = inBuf((t0 + t1) / 2), k = clamp((p - i / n * 0.55) / 0.45, 0, 1), h = (BASE - 2) * rh * (loaded ? 1 : 0.32) * (1 - Math.pow(1 - k, 3));
+    if (h < 0.5) continue;
+    c.globalAlpha = cx >= xa && cx <= xb ? 1 : 0.36;
+    c.fillStyle = loaded ? '#a78bfa' : '#77778c';
+    c.beginPath(); c.roundRect(x, BASE - h, 3, h, [1.5, 1.5, 0, 0]); c.fill();
+  }
+  c.globalAlpha = 1;
+  // rail: played ranges (video.played) and, for HLS, segment boundaries
+  c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(PAD, BASE + 3, g.w, 2);
+  c.fillStyle = 'rgba(250,250,252,.7)'; const pl = v.played;
+  for (let i = 0; i < pl.length; i++) c.fillRect(X(pl.start(i)), BASE + 3, Math.max(1, (pl.end(i) - pl.start(i)) * pps), 2);
+  if (st.hls) for (let t = 6; t < d; t += 6) c.clearRect(X(t) - 0.75, BASE + 2, 1.5, 4);
+  // ruler labels
+  c.font = FONT; c.fillStyle = '#9090a5'; c.textBaseline = 'alphabetic';
+  for (let t = 0; t <= d + 1e-6; t += major) { const s = fmtR(t), w = c.measureText(s).width; c.fillText(s, clamp(X(t) - w / 2, 0, W - w), 51); }
+  // edges
+  c.strokeStyle = '#a78bfa'; c.lineWidth = 1.5; c.beginPath();
+  for (const x of [xa, xb]) { c.moveTo(x, 0); c.lineTo(x, BASE + 6); } c.stroke();
+  // playhead (the video's real currentTime)
+  const xp = X(v.currentTime); c.fillStyle = '#fafafc'; c.fillRect(xp - 0.75, 4, 1.5, BASE - 4);
+  c.beginPath(); c.moveTo(xp - 4, 0); c.lineTo(xp + 4, 0); c.lineTo(xp, 5); c.fill();
+  // needle under the pointer
+  const na = st.drag ? 0 : st.na.x;
+  if (na > 0.01) { c.globalAlpha = na; c.fillStyle = '#b9b7c4'; c.fillRect(st.nx - 0.6, 0, 1.25, BASE + 6); c.globalAlpha = 1; }
+  sync(xa, xb, na);
+}
+function sync(xa, xb, na) {
+  const C = st.cache, W = st.W;
+  if (C.xa !== xa) { $.ha.style.transform = `translateX(${xa - 12}px)`; C.xa = xa; }
+  if (C.xb !== xb) { $.hb.style.transform = `translateX(${xb - 12}px)`; C.xb = xb; }
+  const ta = fmt(st.a.to), tb = fmt(st.b.to);
+  setT($.ca, ta); setT($.cb, tb);
+  const wl = C.wl || (C.wl = {}), wa = wl[ta.length] || (wl[ta.length] = $.ca.offsetWidth), wb = wl[tb.length] || (wl[tb.length] = $.cb.offsetWidth);
+  let la = xa - wa / 2, lb = xb - wb / 2; const gap = lb - (la + wa) - 4;
+  if (gap < 0) { la += gap / 2; lb -= gap / 2; }
+  la = clamp(la, 0, W - wa - wb - 4); lb = clamp(lb, la + wa + 4, W - wb);
+  $.ca.style.transform = `translateX(${la}px)`; $.cb.style.transform = `translateX(${lb}px)`;
+  const live = st.drag && st.drag.kind !== 'pending';
+  const fa = R.activeElement;
+  $.ca.classList.toggle('hot', live ? st.mv === 'a' : fa === $.ha); $.cb.classList.toggle('hot', live ? st.mv === 'b' : fa === $.hb);
+  $.nc.classList.toggle('on', na > 0.5);
+  if (na > 0.01) {
+    const t = toT(st.nx), b = v.buffered; let ld = false; for (let i = 0; i < b.length; i++) if (t >= b.start(i) && t <= b.end(i)) ld = true;
+    setT($.nc, fmt(t) + (ld ? '' : ' · not loaded yet'));
+    const w = $.nc.offsetWidth; $.nc.style.transform = `translateX(${clamp(st.nx - w / 2, 0, W - w)}px)`;
+  }
+}
+
+/* ---------- mockup-only hooks (the extension would get these from its engine / service worker) ---------- */
+function force(f) {
+  if (f === 'pill') { if (st && st.prev) close(); return pill(document.querySelector('video')); }
+  if (f === 'invoke') return invoke();
+  if (f === 'reset') { close(); return pill(document.querySelector('video')); }
+  if (!st || !st.prev) open(document.querySelector('video'));
+  if (st.phase === 'save' || st.phase === 'rec') cancel();
+  st.msg = null; st.max = 0; st.src = 'ok'; st.phase = st.phase === 'stop' ? 'ready' : st.phase; toast(null);
+  const c = v.currentTime;
+  if (!['mode', 'hls', 'saving', 'saved', 'neterr'].includes(f)) { const [a, b] = around(st.prev.t); jump(st.a, a); jump(st.b, b); st.mode = 'copy'; }
+  if (f === 'neterr' || f === 'saving') st.mode = 'copy';
+  if (f === 'mode') st.mode = st.mode === 'copy' ? 'rec' : 'copy';
+  if (f === 'hls') st.hls = !st.hls;
+  if (f === 'drm') return stopState("This video is protected and can't be clipped.");
+  if (f === 'blocked') return stopState("Momentsnip doesn't run on this site in this version. Nothing was read from the page.");
+  if (f === 'source') { st.src = 'blocked'; st.mode = 'rec'; }
+  if (f === 'recording') { st.mode = 'rec'; record(); }
+  if (f === 'short') { jump(st.a, Math.min(c, v.duration - 1)); jump(st.b, st.a.to + 0.6); }
+  if (f === 'long') st.max = 20;
+  if (f === 'saving') save();
+  if (f === 'saved') { done('mp4'); }
+  if (f === 'neterr') { st.failAt = 0.4; save(); }
+  $.tl.classList.add('done'); ui(); place();
+}
+window.Momentsnip = { invoke, pill, force, __rect: s => R && R.querySelector(s).getBoundingClientRect().toJSON(), __active: () => R && R.activeElement && R.activeElement.className };
+})();
+</script>
+
+<script id="host-js">
+/* host page + states strip (mockup scaffolding, not product code) */
+const vid = document.getElementById('v');
+vid.addEventListener('loadedmetadata', () => { vid.currentTime = 45; Momentsnip.pill(vid); }, { once: true });
+vid.addEventListener('click', () => vid.paused ? vid.play() : vid.pause());
+document.querySelector('.strip').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.page) { const on = document.body.classList.toggle(b.dataset.page); b.setAttribute('aria-pressed', on); return; }
+  if (b.dataset.f === 'hls') b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true');
+  Momentsnip.force(b.dataset.f);
+});
+addEventListener('keydown', e => { if (e.altKey && e.shiftKey && e.code === 'KeyC') { e.preventDefault(); Momentsnip.invoke(); } });
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "baseline": [
+    "Measured before two harness faults were found. A2: the test proxy lost time to late Windows timers, so one connection got about 0.55 MB/s instead of 1 MB/s; every A2 time in this label is too slow, Momentsnip's more than ffmpeg's on HLS. C: the harness held a handle to the closed bar and took 'before bar' ahead of Playwright's own 13 listeners, so 'after close' shows 102 nodes and 13 listeners that the product did not leave behind."
+  ],
+  "after": [
+    "First label measured with the fixed proxy and the fixed C harness. For A2 and for the C memory rows, read the after values on their own; the change against baseline is mostly the harness. Compare Momentsnip with ffmpeg inside this label.",
+    "Measured with on-demand MP4 reads (requests end at a 512 KiB block end; no read-ahead past what the demuxer reads). Other test runs shared the machine, so loopback times in A and the C activation times are slower for every tool, ffmpeg and unchanged code paths included. Run back to back against the previous engine on loopback, the job times were the same or lower; compare within this label."
+  ]
+}

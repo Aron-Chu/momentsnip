@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture: iframe player</title>
+    <style>body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f6f6f4;color:#1b1b1f}header{background:#1b1b1f;color:#fff;padding:12px 24px}header nav a{color:#ddd;margin-right:16px;text-decoration:none}main{max-width:760px;margin:24px auto;padding:0 16px}video{display:block;width:100%;max-width:640px;background:#000}</style>
+  </head>
+  <body>
+    <header><nav><a href="#">Home</a><a href="#">Videos</a><a href="#">About</a></nav></header>
+    <main>
+      <h1>Embedded player</h1>
+      <p>The player lives in an iframe from the ?embed= origin (defaults to this origin).</p>
+      <iframe id="player" width="660" height="460" allow="autoplay; fullscreen" style="border:0"></iframe>
+    </main>
+    <script>
+      const q = new URLSearchParams(location.search);
+      // ?media= may be a base URL or a bare origin (then /media/ is appended).
+      function mediaBase() {
+        const u = new URL(q.get("media") || "/media/", location.href);
+        if (u.pathname === "/") u.pathname = "/media/";
+        if (!u.pathname.endsWith("/")) u.pathname += "/";
+        return u.href;
+      }
+      const embed = new URL(q.get("embed") || location.origin, location.href).origin;
+      const src = new URL("/pages/mp4.html", embed);
+      if (q.get("media")) src.searchParams.set("media", q.get("media"));
+      document.getElementById("player").src = src.href;
+    </script>
+  </body>
+</html>

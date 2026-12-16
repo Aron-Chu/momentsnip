@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Speedrun night, part 2 - Northwind Video</title>
+<!-- ======================= HOST PAGE (fake site, not Momentsnip) ======================= -->
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #121214; color: #e6e6ea; }
+  body[data-theme="light"] { color-scheme: light; background: #f6f6f3; color: #1d1d20; }
+  body.busy { background: repeating-linear-gradient(115deg, #ffe14d 0 38px, #39e1ff 38px 76px, #ff5fb4 76px 114px, #ffffff 114px 152px); }
+  .site { display: flex; align-items: center; gap: 16px; padding: 12px 24px; border-bottom: 1px solid #2a2a30; }
+  body[data-theme="light"] .site { border-color: #ddd; background: #fff; }
+  .site b { font-size: 18px; letter-spacing: -.01em; }
+  .site span { opacity: .6; font-size: 13px; }
+  main { max-width: 920px; margin: 0 auto; padding: 20px 24px 8px; }
+  body.busy main { background: rgb(255 255 255 / .55); }
+  h1 { font-size: 22px; margin: 0 0 12px; }
+  .player { background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; }
+  .player video { display: block; width: 100%; height: 100%; }
+  body.busy .player video { filter: brightness(1.65) saturate(1.35); }
+  .meta { opacity: .7; font-size: 13px; margin: 10px 0 4px; }
+  .desc { max-width: 64ch; }
+  .mock { max-width: 920px; margin: 18px auto 40px; padding: 12px 16px; border: 2px dashed #6b7280; border-radius: 8px;
+          background: #fff; color: #111; font: 13px/1.4 ui-monospace, Consolas, monospace; }
+  .mock p { margin: 0 0 8px; font-weight: 700; }
+  .mock div { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  .mock button { font: inherit; padding: 4px 8px; border: 1px solid #555; border-radius: 3px; background: #eee; color: #111; cursor: pointer; }
+  .mock button[aria-pressed="true"] { background: #111; color: #fff; }
+  @media (max-width: 560px) { main { padding: 12px; } .site { padding: 10px 12px; } .mock { margin: 12px; } }
+</style>
+</head>
+<body data-theme="dark">
+<header class="site"><b>Northwind</b><span>video</span></header>
+<main>
+  <h1>Speedrun night, part 2</h1>
+  <div class="player"><video id="v" src="../../../spike/media/faststart.mp4" controls muted playsinline preload="auto"></video></div>
+  <p class="meta">Northwind demo channel · 2 min</p>
+  <p class="desc">A fake host page. The video is the 120 s spike test file. Momentsnip is mounted over it in a closed shadow root, the way the extension injects it.</p>
+</main>
+
+<section class="mock" aria-label="Mockup controls, not part of Momentsnip">
+  <p>Mockup controls (not part of Momentsnip)</p>
+  <div>
+    <button data-h="invoke">Invoke (Alt+Shift+C)</button>
+    <button data-h="pick">Show hover pill</button>
+    <button data-h="dark" aria-pressed="true">Dark page</button>
+    <button data-h="light" aria-pressed="false">Light page</button>
+    <button data-h="busy" aria-pressed="false">Busy / bright backdrop</button>
+    <button data-h="mode" aria-pressed="false">Mode: records in real time</button>
+  </div>
+  <div>
+    <button data-s="drm">DRM stop</button>
+    <button data-s="host">Blocked host</button>
+    <button data-s="src">Source blocked (offer recording)</button>
+    <button data-s="rec">Recording</button>
+    <button data-s="short">Range too short</button>
+    <button data-s="long">Range too long (limit lowered to 20 s)</button>
+    <button data-s="saved">Saved</button>
+    <button data-s="net">Network error</button>
+  </div>
+</section>
+
+<!-- ======================= MOMENTSNIP PRODUCT UI (what the extension injects) ======================= -->
+<script id="momentsnip">
+(() => {
+'use strict';
+const CSS = `
+.r{--a:#8b5cf6;--as:#7c3aed;--soft:#c4b5fd;--ink:#ddd6fe;--tx:#fafafc;--t2:#a1a1b2;--g:rgb(16 14 24/.9);--ui:140ms;--dt:180ms;--o:cubic-bezier(.2,0,0,1);font:500 12px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,"Helvetica Neue",Arial,sans-serif;color:var(--tx);-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box;margin:0}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}
+:focus{outline:0}
+:focus-visible{outline:2px solid rgb(196 181 253/.95);outline-offset:2px}
+.gl{background:var(--g);-webkit-backdrop-filter:blur(18px) saturate(1.45);backdrop-filter:blur(18px) saturate(1.45)}
+.cap{position:fixed;display:flex;align-items:center;gap:10px;height:48px;padding:0 7px 0 15px;border-radius:999px;border:1px solid rgb(255 255 255/.12);box-shadow:inset 0 1px 0 rgb(255 255 255/.08),0 16px 36px -14px rgb(0 0 0/.85);pointer-events:auto;direction:ltr;container-type:inline-size;transition:border-color var(--ui) var(--o);animation:in var(--dt) var(--o) both}
+.cap.on{border-color:rgb(139 92 246/.55)}
+.cap.drm{border-color:rgb(248 113 113/.55)}
+.mk{flex:none;width:18px;height:18px;fill:none;stroke:#2dd4bf;stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+.tl{position:relative;flex:1;align-self:stretch;min-width:150px;cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}
+.tl canvas{position:absolute;inset:0;width:100%;height:100%}
+.th{position:absolute;left:0;top:0;width:24px;border-radius:7px;cursor:ew-resize}
+.th:focus-visible{outline:0;box-shadow:0 0 0 2px rgb(196 181 253/.95)}
+.mode{flex:none;max-width:80px;font-size:11px;line-height:13px;font-weight:600;color:var(--t2);text-align:right}
+.save{flex:none;min-width:92px;height:34px;padding:0 14px;border-radius:999px;background:var(--as);color:#fff;font-size:13px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;transition:filter var(--ui) var(--o),transform var(--ui) var(--o),opacity var(--ui)}
+.save:hover{filter:brightness(.88)}
+.save:active{transform:scale(.97);transition-duration:100ms}
+.save[aria-disabled=true]{opacity:.45;cursor:not-allowed;filter:none}
+.busy .save{background:linear-gradient(90deg,var(--as) var(--p,0%),rgb(124 58 237/.32) 0);cursor:default;filter:none}
+.busy .tl{pointer-events:none}
+.x{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:999px;color:var(--t2);background:rgb(255 255 255/.05);border:1px solid rgb(255 255 255/.08);transition:background var(--ui),color var(--ui)}
+.x:hover{background:rgb(255 255 255/.1);color:var(--tx)}
+.x svg{width:14px;height:14px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.x.t{width:auto;padding:0 13px;font-size:12px;font-weight:600;color:var(--tx)}
+.msg{flex:1;font-size:13px;line-height:16px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.drm .msg::before{content:"";display:inline-block;width:7px;height:7px;margin:0 8px 1px 0;border:2px solid #f87171;border-radius:50%}
+.stop{container-type:normal}
+.stop .tl,.stop .mode,.stop .save,.msg[hidden]{display:none}
+.note{position:fixed;display:flex;align-items:center;gap:12px;max-width:min(480px,calc(100vw - 24px));padding:8px 12px;border-radius:12px;background:#1d1d27;border:1px solid rgb(255 255 255/.14);box-shadow:0 8px 24px rgb(0 0 0/.5);font-size:12px;line-height:16px;color:#e4e4e7;pointer-events:auto;transform:translateX(-50%);animation:up var(--dt) var(--o) both}
+.note[hidden]{display:none}
+.note[data-k=warn]{border-color:rgb(253 186 116/.55)}
+.note[data-k=bad]{border-color:rgb(248 113 113/.55)}
+.note[data-k=ok]{border-color:rgb(139 92 246/.5)}
+.note b{font-weight:600;color:var(--tx);word-break:break-all}
+.note button{flex:none;color:var(--ink);font-weight:800;padding:4px 2px}
+.note button:hover{text-decoration:underline}
+.ol{position:fixed;border:1.5px solid var(--a);border-radius:6px;pointer-events:none;animation:fd var(--dt) both}
+.pill{position:fixed;display:flex;align-items:center;gap:7px;height:32px;padding:0 14px 0 11px;border-radius:999px;border:1px solid rgb(139 92 246/.55);font-size:13px;font-weight:600;pointer-events:auto;animation:in var(--dt) var(--o) both;transition:border-color var(--ui)}
+.pill::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--a);box-shadow:0 0 0 3px rgb(139 92 246/.28)}
+.pill:hover{border-color:var(--soft)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@keyframes in{from{opacity:0;translate:0 4px}}
+@keyframes up{from{opacity:0;translate:0 6px}}
+@keyframes fd{from{opacity:0}}
+@container (max-width:440px){.mk{display:none}.cap{gap:8px}}
+@media (prefers-reduced-motion:reduce){*{animation-name:fd!important;transition-property:opacity,color,background-color,border-color!important}}
+@media (prefers-reduced-transparency:reduce){.gl{background:#111117;-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media (pointer:coarse){.save,.x{height:44px;min-width:44px}.th{width:44px}}
+@media (forced-colors:active){.cap,.pill,.note{border-color:CanvasText}.save{border:1px solid ButtonText}}
+`;
+const FONT = 'system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,"Helvetica Neue",Arial,sans-serif';
+const RM = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const BASE = matchMedia('(pointer: coarse)').matches ? 56 : 48, GROW = 14, PAD = 12;
+const bez = (a, b, c, d) => { const X = u => ((1 - 3 * c + 3 * a) * u + (3 * c - 6 * a)) * u * u + 3 * a * u,
+  Y = u => ((1 - 3 * d + 3 * b) * u + (3 * d - 6 * b)) * u * u + 3 * b * u,
+  DX = u => 3 * (1 - 3 * c + 3 * a) * u * u + 2 * (3 * c - 6 * a) * u + 3 * a;
+  return t => { let u = t; for (let i = 0; i < 8; i++) { const s = DX(u); if (!s) break; u = Math.min(1, Math.max(0, u - (X(u) - t) / s)); } return Y(u); }; };
+const EASE = bez(.16, 1, .3, 1);
+const now = () => performance.now();
+const tw = v => ({ v, f: v, to: v, t0: 0, ms: 0 });
+const go = (t, to, ms = 180) => { if (t.to === to) return; t.f = t.v; t.to = to; t.t0 = now(); t.ms = ms; kick(); };
+const put = (t, to) => { t.v = t.f = t.to = to; kick(); };
+const adv = (t, n) => { if (t.v === t.to) return 0; const k = t.ms > 0 ? Math.max(0, Math.min(1, (n - t.t0) / t.ms)) : 1; t.v = k >= 1 ? t.to : t.f + (t.to - t.f) * EASE(k); return 1; };
+const cl = (v, a, b) => Math.min(b, Math.max(a, v));
+const r1 = t => Math.round(t * 10) / 10;
+const fmt = (t, d = 1) => { t = d ? r1(Math.max(0, t)) : Math.round(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t - Math.floor(t / 60) * 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + s.toFixed(d).padStart(d ? 4 : 2, '0'); };
+const len = t => t < 60 ? r1(t).toFixed(1) + ' s' : fmt(t);
+const say = t => { t = r1(t); const m = Math.floor(t / 60), s = r1(t - m * 60); return (m ? m + (m > 1 ? ' minutes ' : ' minute ') : '') + s + (s === 1 ? ' second' : ' seconds'); };
+const stamp = t => Math.floor(t / 60) + 'm' + String(Math.floor(t % 60)).padStart(2, '0') + 's';
+
+let baseMode = 'copy', H = null, V, D, A, B, ex, drw, hand, hov, P = null, hx = 0, raf = 0, capIn = 0, mode = 'copy', st = 'ready', maxOver = 0,
+  prog = 0, timer = 0, selEnd = null, keep, prevFocus, pend = null, annT = 0, noteT = 0, noteTag = '', thW = 24, el = {}, lastAria = '';
+
+function kick() { if (!raf && H) raf = requestAnimationFrame(frame); }
+
+function mount() {
+  if (H) return;
+  const host = document.createElement('div');
+  host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none';
+  const sh = host.attachShadow({ mode: 'closed' });
+  sh.innerHTML = `<style>${CSS}</style><div class="r" dir="ltr"></div><div class="sr" aria-live="polite"></div><div class="sr" role="alert"></div>`;
+  document.documentElement.append(host);
+  H = { host, sh, root: sh.children[1], live: sh.children[2], alert: sh.children[3], ac: new AbortController() };
+  const o = { signal: H.ac.signal, passive: true };
+  addEventListener('scroll', kick, { ...o, capture: true });
+  addEventListener('resize', kick, o);
+  addEventListener('keydown', onKey, { signal: H.ac.signal, capture: true });
+}
+const on = (t, ev, f, o) => t.addEventListener(ev, f, { signal: H.ac.signal, ...o });
+
+function eligible() {
+  return [...document.querySelectorAll('video')].filter(v => { const r = v.getBoundingClientRect(); return r.width >= 200 && r.height >= 112 && v.duration > 0; });
+}
+function pick() {
+  close(); mount();
+  const vs = eligible();
+  if (!vs.length) return note('No video found here. Start playing one, then try again.', 'warn');
+  el.picks = vs.map(v => {
+    const ol = document.createElement('div'), b = document.createElement('button');
+    ol.className = 'ol'; b.className = 'pill gl'; b.type = 'button'; b.textContent = 'Clip';
+    b.setAttribute('aria-label', 'Clip a section of this video');
+    on(b, 'click', () => open(v));
+    H.root.append(ol, b); return { v, ol, b };
+  });
+  kick();
+}
+function invoke() { const vs = (H && el.cap) ? [] : eligible(); if (vs.length === 1) open(vs[0]); else if (!el.cap) pick(); }
+
+const CAP = `<div class="cap gl" role="group" aria-label="Momentsnip">
+<svg class="mk" viewBox="0 0 64 64" aria-hidden="true"><path d="M6 49H14L18.5 33L23 46L28.5 20L32 5L35.5 20L41 46L45.5 33L50 49H58"/></svg>
+<div class="tl" role="group" aria-label="Clip range"><canvas aria-hidden="true"></canvas>
+<div class="th" role="slider" tabindex="0" aria-label="Clip start"></div><div class="th" role="slider" tabindex="0" aria-label="Clip end"></div></div>
+<p class="msg" hidden></p><span class="mode" id="pc-mode"></span>
+<button class="save" type="button" aria-describedby="pc-mode"></button>
+<button class="x" type="button" aria-label="Close Momentsnip"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>`;
+
+function open(v) {
+  mount(); clearPicks(); if (el.cap) return;
+  V = v; D = v.duration; prevFocus = document.activeElement;
+  keep = { t: v.currentTime, p: v.paused, vol: v.volume, r: v.playbackRate };
+  let a = v.currentTime - 15, b = a + 30;
+  if (a < 0) { b -= a; a = 0; } if (b > D) { a = Math.max(0, a - (b - D)); b = D; }
+  A = tw(r1(a)); B = tw(r1(b)); ex = tw(0); drw = tw(0); hand = tw(0); hov = tw(0);
+  H.root.insertAdjacentHTML('afterbegin', CAP);
+  const c = el.cap = H.root.firstChild;
+  [el.tl, el.msg, el.mode, el.save, el.x] = [c.children[1], c.children[2], c.children[3], c.children[4], c.children[5]];
+  el.cv = el.tl.firstChild; el.ta = el.tl.children[1]; el.tb = el.tl.children[2];
+  on(c, 'pointerenter', () => { capIn = 1; expand(); });
+  on(c, 'pointerleave', () => { capIn = 0; expand(); });
+  on(el.tl, 'pointerdown', down); on(el.tl, 'pointermove', move); on(el.tl, 'pointerup', up); on(el.tl, 'pointercancel', cancelDrag);
+  on(el.tl, 'pointerleave', () => go(hov, 0, 130));
+  for (const t of [el.ta, el.tb]) { on(t, 'focus', expand); on(t, 'blur', expand); }
+  on(el.save, 'click', save); on(el.x, 'click', () => (st === 'saving' || st === 'rec') ? cancel() : close());
+  for (const e of ['play', 'pause', 'progress', 'timeupdate', 'loadedmetadata']) on(v, e, kick);
+  on(v, 'seeked', () => { flush(); kick(); });
+  go(drw, 1, RM() ? 0 : 240); go(hand, 1, 180); if (!RM()) hand.t0 += 200;
+  setMode(mode); after(1);
+  el.ta.focus({ preventScroll: true }); expand();
+}
+function clearPicks() { if (el.picks) { for (const p of el.picks) { p.ol.remove(); p.b.remove(); } el.picks = null; } }
+
+function close() {
+  if (!H) return;
+  clearInterval(timer); clearTimeout(noteT); clearTimeout(annT); cancelAnimationFrame(raf); raf = 0;
+  if (V && keep) { V.pause(); V.currentTime = keep.t; V.volume = keep.vol; V.playbackRate = keep.r; if (!keep.p) V.play().catch(() => {}); }
+  H.ac.abort(); H.host.remove(); H = null; el = {}; P = null; st = 'ready'; maxOver = 0; selEnd = null; keep = null;
+  if (prevFocus && prevFocus.isConnected && prevFocus.focus) prevFocus.focus({ preventScroll: true }); else V && V.focus && V.focus();
+  V = null;
+}
+
+/* ---------- frame loop: runs only while something moves ---------- */
+function frame(n) {
+  raf = 0; if (!H) return;
+  let busy = 0;
+  if (el.cap) {
+    busy = adv(A, n) | adv(B, n) | adv(ex, n) | adv(drw, n) | adv(hand, n) | adv(hov, n);
+    if (selEnd != null && V.currentTime >= selEnd) { V.pause(); selEnd = null; }
+    if (st === 'rec') recTick();
+    render();
+  }
+  place();
+  if (busy || P || (V && el.cap && !V.paused)) raf = requestAnimationFrame(frame);
+}
+
+function place() {
+  const vw = innerWidth, vh = innerHeight;
+  if (el.picks) for (const p of el.picks) {
+    const r = p.v.getBoundingClientRect();
+    Object.assign(p.ol.style, { left: r.left - 3 + 'px', top: r.top - 3 + 'px', width: r.width + 6 + 'px', height: r.height + 6 + 'px' });
+    Object.assign(p.b.style, { right: vw - r.right + 12 + 'px', top: r.top + 12 + 'px' });
+  }
+  let cx = vw / 2, bot = 16;
+  if (el.cap) {
+    const r = V.getBoundingClientRect(), w = Math.round(Math.min(620, vw - 16, Math.max(320, r.width - 40)));
+    const off = r.height >= 300 ? 58 : 14, docked = r.height < 200 || r.bottom - off > vh - 8 || r.bottom - off - BASE < 8;
+    if (!docked) { cx = r.left + r.width / 2; bot = vh - r.bottom + off; }
+    cx = cl(cx, w / 2 + 8, vw - w / 2 - 8);
+    const h = BASE + GROW * ex.v, cs = el.cap.style;
+    cs.width = st === 'stop' ? 'auto' : w + 'px'; cs.maxWidth = w + 'px';
+    Object.assign(cs, { left: cx - (st === 'stop' ? el.cap.offsetWidth : w) / 2 + 'px', bottom: bot + 'px', height: h + 'px' });
+    bot += h + 8;
+  }
+  if (el.note) Object.assign(el.note.style, { left: cx + 'px', bottom: bot + 'px' });
+}
+
+function render() {
+  const tl = el.tl, W = tl.clientWidth, Hh = tl.clientHeight, dpr = Math.min(2, devicePixelRatio || 1), c = el.cv;
+  if (!W) return;
+  if (c.width !== Math.round(W * dpr) || c.height !== Math.round(Hh * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(Hh * dpr); }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, Hh);
+  const e = ex.v, x0 = PAD, x1 = W - PAD, X = t => x0 + (x1 - x0) * cl(t / D, 0, 1), T = x => cl((x - x0) / (x1 - x0), 0, 1) * D;
+  el.T = T; el.X = X;
+  const ty = (BASE - 18) - 5 * e, th = 4 + 6 * e, a = Math.min(A.v, B.v), b = Math.max(A.v, B.v), xa = X(a), xb = X(b);
+  const rr = (x, y, w, h) => { g.beginPath(); g.roundRect(x, y, w, h, Math.min(h / 2, w / 2)); g.fill(); };
+  g.save(); g.beginPath(); g.rect(0, 0, x0 + (x1 - x0) * drw.v + PAD, Hh); g.clip();
+  // track, then real buffered ranges
+  g.fillStyle = 'rgba(255,255,255,.22)'; rr(x0, ty, x1 - x0, th);
+  g.fillStyle = 'rgba(255,255,255,.12)'; const bf = V.buffered;
+  for (let i = 0; i < bf.length; i++) { const s = X(bf.start(i)), f = X(bf.end(i)); if (f - s > .5) rr(s, ty, f - s, th); }
+  // the selected span: a luminous violet segment
+  g.shadowColor = 'rgba(139,92,246,.9)'; g.shadowBlur = 8 + 8 * e; g.fillStyle = '#8b5cf6'; rr(xa, ty, Math.max(th, xb - xa), th); g.shadowBlur = 0;
+  if (st === 'rec') { g.fillStyle = '#c4b5fd'; rr(xa, ty, Math.max(0, X(cl(V.currentTime, a, b)) - xa), th); }
+  // ruler ticks + labels, only while expanded
+  let hl = null;
+  if (hov.v > .01 && !P && e > .3) { const t = T(hx); hl = { t, x: hx, s: fmt(t) }; }
+  if (e > .02) {
+    const pps = (x1 - x0) / D, S = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
+    const maj = S.find(s => s * pps >= 64) || 7200, mi = S.find(s => s * pps >= 7 && maj % s === 0) || maj, yb = ty + th + 3;
+    g.globalAlpha = e;
+    for (let t = 0; t <= D + 1e-6; t += mi) { const M = Math.abs(t / maj - Math.round(t / maj)) < 1e-6; g.fillStyle = M ? 'rgba(255,255,255,.5)' : 'rgba(255,255,255,.26)'; g.fillRect(Math.round(X(t)) - .5, yb, 1, M ? 5 : 3); }
+    g.font = `500 11px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#a1a1b2';
+    for (let t = maj; t < D - 1e-6; t += maj) {
+      const s = fmt(t, 0), w = g.measureText(s).width, x = X(t);
+      if (x - w / 2 < 0 || x + w / 2 > W) continue;
+      if (hl && Math.abs(x - hl.x) < w / 2 + 30) continue;
+      g.fillText(s, x, yb + 15);
+    }
+    g.globalAlpha = 1;
+  }
+  g.restore();
+  // playhead (real currentTime)
+  const px = X(V.currentTime);
+  g.globalAlpha = drw.v; g.fillStyle = '#ffffff'; rr(px - 1, ty - 4, 2, th + 8);
+  // hover needle + its time on the ruler row
+  if (hov.v > .01 && !P) {
+    g.globalAlpha = hov.v * .6; g.fillRect(Math.round(hx) - .5, ty - 3, 1, th + 6);
+    if (hl) {
+      g.globalAlpha = hov.v * e; g.font = `600 11px ${FONT}`; g.textAlign = 'center';
+      const w = g.measureText(hl.s).width + 10, x = cl(hx, w / 2, W - w / 2);
+      g.fillStyle = '#2a2440'; rr(x - w / 2, ty + th + 4, w, 15); g.fillStyle = '#fafafc'; g.fillText(hl.s, x, ty + th + 15);
+    }
+  }
+  // edges: plain lines while drawing a new range, grip handles after release
+  g.globalAlpha = 1;
+  if (P && P.kind === 'new') { g.fillStyle = '#ddd6fe'; for (const x of [xa, xb]) g.fillRect(x - 1, ty - 6, 2, th + 12); }
+  if (hand.v > .01 && !(P && P.kind === 'new')) {
+    g.globalAlpha = hand.v;
+    for (const x of [xa, xb]) { g.fillStyle = '#ede9fe'; rr(x - 3.5, ty - 6, 7, th + 12); g.fillStyle = '#4c1d95'; g.fillRect(x - .5, ty + th / 2 - 2.5, 1, 5); }
+  }
+  // readouts ride on the handles, duration in the middle
+  g.globalAlpha = drw.v; g.font = `600 12px ${FONT}`; g.textAlign = 'left';
+  const L = b - a, bad = L < 1 - 1e-6 || L > lim() + 1e-6;
+  const txt = [fmt(a), len(L), fmt(b)], wd = txt.map(s => g.measureText(s).width), want = [xa - wd[0] / 2, (xa + xb) / 2 - wd[1] / 2, xb - wd[2] / 2];
+  let lo = 0; for (let i = 0; i < 3; i++) { want[i] = Math.max(want[i], lo); lo = want[i] + wd[i] + 10; }
+  let hi = W; for (let i = 2; i >= 0; i--) { want[i] = Math.min(want[i], hi - wd[i]); hi = want[i] - 10; }
+  const yt = 21 - 6 * e + (BASE - 48) / 2, act = P && P.kind !== 'pend' ? (P.kind === 'a' ? 0 : 2) : -1;
+  const col = ['#e4e4e7', bad ? '#fdba74' : '#c4b5fd', '#e4e4e7'];
+  if (act >= 0) { col[act] = '#ffffff'; col[2 - act] = '#a1a1b2'; }
+  for (let i = 0; i < 3; i++) { if (i === 1 && want[0] < 0) continue; g.fillStyle = col[i]; g.fillText(txt[i], Math.max(0, want[i]), yt); }
+  g.globalAlpha = 1;
+  // slider hit areas follow the handles
+  thW = el.ta.offsetWidth || 24;
+  for (const [t, x] of [[el.ta, xa], [el.tb, xb]]) { t.style.transform = `translate(${x - thW / 2}px,${ty - 6}px)`; t.style.height = th + 12 + 'px'; }
+}
+
+/* ---------- pointer ---------- */
+const lx = e => e.clientX - el.tl.getBoundingClientRect().left;
+function down(e) {
+  if (st !== 'ready' && st !== 'err' || e.button) return;
+  const x = lx(e); el.tl.setPointerCapture(e.pointerId);
+  const k = e.target === el.ta ? 'a' : e.target === el.tb ? 'b' : 'pend';
+  P = { x, kind: k, moved: 0, prev: [A.to, B.to], ph: V.currentTime };
+  if (k !== 'pend') { V.pause(); e.preventDefault(); e.target.focus({ preventScroll: true }); }
+  expand();
+}
+function move(e) {
+  const x = lx(e);
+  if (!P) { hx = x; go(hov, 1, 180); kick(); return; }
+  if (!P.moved && Math.abs(x - P.x) > 5) P.moved = 1;
+  if (!P.moved) return;
+  const t = r1(el.T(x)), m = lim();
+  if (P.kind === 'pend') { P.kind = 'new'; const t0 = r1(el.T(P.x)); put(A, t0); put(B, t0); go(hand, 0, 130); V.pause(); }
+  if (P.kind === 'new') { put(B, cl(t, A.to - m, A.to + m)); seek(B.to); }
+  else if (P.kind === 'a') { put(A, cl(t, Math.max(0, B.to - m), B.to - 1)); seek(A.to); }
+  else if (P.kind === 'b') { put(B, cl(t, A.to + 1, Math.min(D, A.to + m))); seek(B.to); }
+  after();
+}
+function up(e) {
+  if (!P) return;
+  const p = P; P = null;
+  if (p.kind === 'pend') { seek(r1(el.T(lx(e)))); kick(); expand(); return; }
+  let a = Math.min(A.to, B.to), b = Math.max(A.to, B.to);
+  if (A.to > B.to) { const s = A; A = B; B = s; }
+  const edge = p.kind === 'a' ? 'a' : 'b';
+  if (p.kind !== 'b') a = snap(a, p.ph);
+  if (p.kind !== 'a') b = snap(b, p.ph);
+  if (b - a < 1) { b = Math.min(D, a + 1); a = b - 1; }
+  if (b - a > lim()) edge === 'a' ? a = b - lim() : b = a + lim();
+  go(A, a, RM() ? 0 : 180); go(B, b, RM() ? 0 : 180); go(hand, 1, 180);
+  seek(edge === 'a' ? a : b); expand(); after(1);
+}
+function snap(t, c) {
+  const x = el.X(t), s = Math.round(t);
+  if (Math.abs(el.X(c) - x) <= 6) return r1(c);
+  return Math.abs(el.X(s) - x) <= 6 ? s : r1(t);
+}
+function cancelDrag() { if (!P) return; const [a, b] = P.prev; P = null; go(A, a); go(B, b); go(hand, 1); after(); expand(); }
+function expand() {
+  const f = H && H.sh.activeElement, kb = (f === el.ta || f === el.tb) && f.matches(':focus-visible');
+  const o = (capIn || P || kb) && st !== 'stop';
+  go(ex, o ? 1 : 0, RM() ? 0 : 180); el.cap && el.cap.classList.toggle('on', !!o);
+}
+
+/* ---------- preview seeking: one seek in flight, latest wins ---------- */
+function seek(t) { if (!V) return; pend = t; if (!V.seeking) flush(); }
+function flush() { if (pend == null || !V) return; V.currentTime = pend; pend = null; }
+
+/* ---------- keyboard (REQUIREMENTS 5) ---------- */
+function onKey(e) {
+  if (!H) return;
+  const k = e.key, f = H.sh.activeElement, inside = e.target === H.host;
+  if (k === 'Escape') {
+    if (P) cancelDrag(); else if (st === 'saving' || st === 'rec') cancel(); else close();
+    e.preventDefault(); e.stopPropagation(); return;
+  }
+  if (!inside || !el.cap || st === 'stop' || st === 'saving' || st === 'rec') return;
+  const E = f === el.ta ? A : f === el.tb ? B : null, s = e.shiftKey ? 1 : .1;
+  const d = { ArrowRight: s, ArrowUp: s, ArrowLeft: -s, ArrowDown: -s, PageUp: 10, PageDown: -10 }[k];
+  if (E && d != null) setEdge(E, E.to + d);
+  else if (E && k === 'Home') setEdge(E, -1e9);
+  else if (E && k === 'End') setEdge(E, 1e9);
+  else if (E && k === 'Enter') save();
+  else if (E && k === ' ') playSel();
+  else if ((k === 'i' || k === 'I') && !e.ctrlKey && !e.metaKey) setEdge(A, V.currentTime, 1);
+  else if ((k === 'o' || k === 'O') && !e.ctrlKey && !e.metaKey) setEdge(B, V.currentTime, 1);
+  else return;
+  e.preventDefault(); e.stopPropagation();
+}
+function setEdge(E, t, push) {
+  const m = lim(); t = r1(t);
+  if (push && E === A) { const a = cl(t, 0, D - 1); put(A, a); put(B, r1(cl(B.to, a + 1, Math.min(D, a + m)))); }
+  else if (push) { const b = cl(t, 1, D); put(B, b); put(A, r1(cl(A.to, Math.max(0, b - m), b - 1))); }
+  else if (E === A) put(A, cl(t, Math.max(0, B.to - m), B.to - 1));
+  else put(B, cl(t, A.to + 1, Math.min(D, A.to + m)));
+  seek(E.to); after(1);
+}
+function playSel() {
+  if (selEnd != null && !V.paused) { V.pause(); selEnd = null; return; }
+  seek(A.to); selEnd = B.to; V.play().catch(() => {}); kick();
+}
+
+/* ---------- state, limits, announcements ---------- */
+const lim = () => maxOver || (mode === 'rec' ? 300 : 600);
+function after(announce) {
+  const a = A.to, b = B.to, m = lim(), k = [a, b, m].join();
+  if (k !== lastAria) {
+    lastAria = k;
+    aria(el.ta, a, Math.max(0, b - m), b - 1); aria(el.tb, b, a + 1, Math.min(D, a + m));
+    const L = b - a, msg = L < 1 - 1e-6 ? 'Clips need at least 1 s. Drag the end handle to the right.'
+      : L > m + 1e-6 ? `Clips can be at most ${m < 60 ? m + ' s' : m / 60 + ' min'}${mode === 'rec' ? ' when recording' : ''}. Drag a shorter range.` : '';
+    el.save.setAttribute('aria-disabled', !!msg);
+    if (msg) note(msg, 'warn', 0, null, 'lim'); else if (noteTag === 'lim') hideNote();
+  }
+  if (announce) { clearTimeout(annT); annT = setTimeout(() => H && (H.live.textContent = `Start ${say(a)}, end ${say(b)}, ${say(b - a)} long.`), 500); }
+  kick();
+}
+function aria(t, v, mn, mx) {
+  t.setAttribute('aria-valuenow', r1(v)); t.setAttribute('aria-valuemin', r1(Math.max(0, mn))); t.setAttribute('aria-valuemax', r1(mx));
+  t.setAttribute('aria-valuetext', say(v));
+}
+function setMode(m) {
+  mode = m; if (!el.cap) return;
+  el.mode.textContent = m === 'rec' ? 'Records in real time' : 'Fast copy';
+  if (st === 'ready') el.save.textContent = m === 'rec' ? 'Record clip' : 'Save clip';
+  lastAria = ''; after();
+}
+function lock(on, label) {
+  el.cap.classList.toggle('busy', on);
+  for (const t of [el.ta, el.tb]) t.setAttribute('aria-disabled', on);
+  el.x.classList.toggle('t', on); el.x.innerHTML = on ? 'Cancel' : '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+  on ? el.x.removeAttribute('aria-label') : el.x.setAttribute('aria-label', 'Close Momentsnip');
+  if (label) el.save.textContent = label;
+  if (on) el.x.focus({ preventScroll: true });
+}
+const fname = ext => `clip-${(document.title.split(' - ')[0] || 'video').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}-${stamp(A.to)}-${stamp(B.to)}.${ext}`;
+
+function save() {
+  if (!el.cap || st === 'saving' || st === 'rec' || el.save.getAttribute('aria-disabled') === 'true') return;
+  if (mode === 'rec') return record();
+  hideNote(); st = 'saving'; prog = 0; lock(1); progress(0);
+  timer = setInterval(() => { prog = Math.min(100, prog + 3 + Math.random() * 6); progress(prog); if (prog >= 100) finish('mp4'); }, 80);
+}
+function progress(p) {
+  el.save.style.setProperty('--p', p + '%'); el.save.textContent = `Saving ${Math.floor(p)}%`;
+  const q = Math.floor(p / 25) * 25; if (q && q !== progress.q) { progress.q = q; H.live.textContent = q < 100 ? `Saving, ${q} percent.` : ''; }
+}
+function record() {
+  hideNote(); st = 'rec'; lock(1); V.currentTime = A.to; V.play().catch(() => {});
+  note('Recording in real time. Keep this tab open and leave the player alone.', 'info', 0, null, 'rec'); recTick();
+}
+function recTick() {
+  const d = Math.max(0, V.currentTime - A.to), L = B.to - A.to;
+  el.save.style.setProperty('--p', cl(d / L, 0, 1) * 100 + '%');
+  el.save.textContent = `Recording ${fmt(d, 0)}`;
+  if (V.currentTime >= B.to - .05) { V.pause(); finish('webm'); }
+}
+function finish(ext) {
+  clearInterval(timer); st = 'ready'; progress.q = 0; lock(0, mode === 'rec' ? 'Record clip' : 'Save clip'); el.save.style.removeProperty('--p');
+  const f = fname(ext); note(`Saved <b>${f}</b>`, 'ok', 6000, ['Open ReplayForge editor', () => {}]);
+  H.live.textContent = `Clip saved as ${f}.`; el.save.focus({ preventScroll: true });
+}
+function cancel() {
+  clearInterval(timer); if (st === 'rec') V.pause();
+  st = 'ready'; progress.q = 0; lock(0, mode === 'rec' ? 'Record clip' : 'Save clip'); el.save.style.removeProperty('--p');
+  note('Cancelled. Nothing was saved.', 'info', 3500); el.save.focus({ preventScroll: true });
+}
+function fail(msg, retry) {
+  clearInterval(timer); st = 'err'; progress.q = 0; lock(0, retry); el.save.style.removeProperty('--p'); st = 'ready';
+  note(msg, 'bad', 0); H.alert.textContent = msg.replace(/<[^>]+>/g, ''); el.save.focus({ preventScroll: true });
+}
+function stop(kind, msg) {
+  st = 'stop'; hideNote(); el.cap.classList.add('stop'); el.cap.classList.toggle('drm', kind === 'drm');
+  el.msg.hidden = false; el.msg.textContent = msg; H.alert.textContent = msg; expand(); el.x.focus({ preventScroll: true });
+}
+function note(html, k = 'info', ms = 0, act = null, tag = '') {
+  mount(); clearTimeout(noteT);
+  if (!el.note) { H.root.insertAdjacentHTML('beforeend', '<div class="note" role="status"><span></span><button type="button"></button></div>'); el.note = H.root.lastChild; }
+  const [sp, b] = el.note.children; sp.innerHTML = html; el.note.dataset.k = k; noteTag = tag;
+  b.hidden = !act; if (act) { b.textContent = act[0]; b.onclick = act[1]; }
+  el.note.hidden = false; el.note.style.animation = 'none'; void el.note.offsetWidth; el.note.style.animation = '';
+  if (ms) noteT = setTimeout(hideNote, ms);
+  kick();
+}
+function hideNote() { if (el.note) el.note.hidden = true; noteTag = ''; }
+
+/*mock:start  hooks for the mockup's states strip; not part of the shipped bar */
+const ensure = () => { if (!el.cap) { const v = document.querySelector('video'); open(v); } };
+window.__momentsnip = {
+  invoke, pick, close,
+  mode(m) { mode = baseMode = m; if (el.cap) setMode(m); },
+  state(s) {
+    close(); mode = baseMode; ensure(); V.pause();
+    if (s === 'drm') stop('drm', "This video is protected and can't be clipped.");
+    if (s === 'host') stop('host', "Momentsnip can't clip on this site in this version. Close it to keep watching.");
+    if (s === 'src') { setMode('rec'); { const L = Math.round(B.to - A.to) + ' s'; note(`This page blocks copying. Record it instead: a ${L} clip takes ${L}.`, 'warn', 0, null, 'src'); } }
+    if (s === 'rec') { setMode('rec'); record(); }
+    if (s === 'short') { put(B, r1(A.to + .5)); lastAria = ''; after(1); }
+    if (s === 'long') { maxOver = 20; lastAria = ''; after(1); }
+    if (s === 'saved') finish(mode === 'rec' ? 'webm' : 'mp4');
+    if (s === 'net') { save(); clearInterval(timer); progress(38); fail('The connection dropped at 38%. Nothing was saved.', 'Try again'); }
+  },
+  debug() {
+    if (!H) return null;
+    const R = n => n && n.getBoundingClientRect().toJSON(), f = H.sh.activeElement;
+    return { st, mode, a: A && A.to, b: B && B.to, ex: ex && ex.v, cap: R(el.cap), tl: R(el.tl), save: R(el.save), x: R(el.x), note: el.note && !el.note.hidden ? el.note.textContent : null,
+      pill: el.picks && R(el.picks[0].b), focus: f && (f.getAttribute('aria-label') || f.textContent),
+      ta: el.ta && { r: R(el.ta), now: el.ta.getAttribute('aria-valuenow'), text: el.ta.getAttribute('aria-valuetext'), min: el.ta.getAttribute('aria-valuemin'), max: el.ta.getAttribute('aria-valuemax') },
+      tb: el.tb && { r: R(el.tb), now: el.tb.getAttribute('aria-valuenow'), text: el.tb.getAttribute('aria-valuetext') }, live: H.live.textContent, nodes: H.sh.querySelectorAll('*').length };
+  },
+};
+/*mock:end*/
+})();
+</script>
+
+<!-- ======================= HOST PAGE SCRIPT (fake site + mockup strip, not Momentsnip) ======================= -->
+<script>
+  const v = document.getElementById('v');
+  const start = () => { if (v.currentTime < 1) v.currentTime = 45; window.__momentsnip.pick(); };
+  if (v.readyState >= 1) start(); else v.addEventListener('loadedmetadata', start, { once: true });
+  const strip = document.querySelector('.mock');
+  const press = (h, on) => strip.querySelector(`[data-h="${h}"]`).setAttribute('aria-pressed', on);
+  strip.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const h = b.dataset.h, s = b.dataset.s, P = window.__momentsnip;
+    if (h === 'invoke') P.invoke();
+    if (h === 'pick') P.pick();
+    if (h === 'dark' || h === 'light') { document.body.dataset.theme = h; press('dark', h === 'dark'); press('light', h === 'light'); }
+    if (h === 'busy') press('busy', document.body.classList.toggle('busy'));
+    if (h === 'mode') { const rec = b.getAttribute('aria-pressed') !== 'true'; press('mode', rec); P.mode(rec ? 'rec' : 'copy'); }
+    if (s) P.state(s);
+  });
+  addEventListener('keydown', (e) => { if (e.altKey && e.shiftKey && e.code === 'KeyC') { e.preventDefault(); window.__momentsnip.invoke(); } });
+</script>
+</body>
+</html>

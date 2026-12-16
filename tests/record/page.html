@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Momentsnip recorder check</title>
+</head>
+<body>
+<!-- ?src=<media URL> points the video at the media; ?cors=1 adds crossorigin="anonymous". -->
+<video id="v" controls playsinline width="640" height="360"></video>
+<script>
+  const q = new URLSearchParams(location.search);
+  const v = document.getElementById('v');
+  if (q.get('cors') === '1') v.crossOrigin = 'anonymous';
+  if (q.get('src')) v.src = q.get('src');
+</script>
+</body>
+</html>

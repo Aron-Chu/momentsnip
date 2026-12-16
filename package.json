@@ -1,0 +1,36 @@
+{
+  "name": "momentsnip-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Momentsnip: clip a section of any web video. Chrome MV3 extension.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "node scripts/build.mjs --target=dev",
+    "build:store": "node scripts/build.mjs --target=store",
+    "build:e2e": "node scripts/build.mjs --target=e2e",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:engine": "vitest run --config vitest.engine.config.ts",
+    "size": "node scripts/size-budget.mjs",
+    "validate": "node scripts/validate-package.mjs",
+    "fixtures": "node tests/fixtures/gen-media.mjs",
+    "e2e": "npm run build:e2e && playwright test",
+    "demo": "node scripts/demo-server.mjs",
+    "bench": "node bench/run.mjs",
+    "check": "npm run typecheck && npm run test && npm run test:engine && npm run build:store && npm run size && npm run validate",
+    "check:full": "npm run check && npm run e2e"
+  },
+  "dependencies": {
+    "mediabunny": "1.66.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.62.0",
+    "@types/chrome": "0.0.287",
+    "@types/node": "^24.19.4",
+    "esbuild": "0.28.1",
+    "jsdom": "^26.0.0",
+    "typescript": "6.0.3",
+    "vitest": "4.1.12"
+  }
+}

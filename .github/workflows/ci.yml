@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci-required:
+    name: CI required
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+
+      # The engine tests make their media with ffmpeg. They were last checked on
+      # ffmpeg 8 (this runner) and 9. If the runner's major version changes, stop
+      # here instead of testing against one nobody has checked.
+      - name: Install FFmpeg
+        env:
+          EXPECTED_FFMPEG_MAJOR: "8"
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends ffmpeg
+          fi
+          version="$(ffmpeg -hide_banner -version | head -1)"
+          echo "${version}"
+          ffprobe -hide_banner -version | head -1
+          major="$(sed -E 's/^ffmpeg version n?([0-9]+).*/\1/' <<<"${version}")"
+          if [ "${major}" != "${EXPECTED_FFMPEG_MAJOR}" ]; then
+            echo "::error::ffmpeg major is ${major}, expected ${EXPECTED_FFMPEG_MAJOR}. Run the checks on it, then update EXPECTED_FFMPEG_MAJOR." >&2
+            exit 1
+          fi
+
+      - name: Install packages
+        run: npm ci --no-audit --no-fund
+
+      # Types, unit tests, engine tests on generated media, store build, size
+      # budgets and package rules.
+      - name: Check
+        run: npm run check
+
+      # Runs even when Check failed, so every gate reports. The extension pins
+      # its own Playwright, so it installs its own Chromium.
+      - name: End-to-end
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          npx playwright install --with-deps chromium
+          npm run e2e

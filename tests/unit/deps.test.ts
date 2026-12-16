@@ -1,0 +1,94 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { ClipError, ENGINE_GLOBAL } from '../../src/shared/contracts';
+import { chromeDeps } from '../../src/content/deps';
+
+const g = globalThis as { chrome?: unknown };
+
+async function engineError(): Promise<ClipError> {
+  const err = await chromeDeps()
+    .getEngine()
+    .then(
+      () => null,
+      (e: unknown) => e,
+    );
+  expect(err).toBeInstanceOf(ClipError);
+  return err as ClipError;
+}
+
+afterEach(() => {
+  delete g.chrome;
+});
+
+describe('chromeDeps: a lost extension (#20)', () => {
+  it("rejects with 'stale' when the extension context is gone (updated or reloaded under the page)", async () => {
+    g.chrome = {
+      runtime: {
+        id: undefined,
+        sendMessage: () => {
+          throw new Error('Extension context invalidated.');
+        },
+      },
+    };
+    const err = await engineError();
+    expect(err.code).toBe('stale');
+    // chrome.i18n is gone too: the notice is still the English sentence, not the key.
+    expect(err.message).toBe('Momentsnip was updated or restarted. Reload this page to keep clipping.');
+  });
+
+  it("rejects with 'stale' when reading the extension id throws", async () => {
+    g.chrome = {
+      runtime: {
+        get id(): string {
+          throw new Error('Extension context invalidated.');
+        },
+        sendMessage: () => Promise.reject(new Error('Extension context invalidated.')),
+      },
+    };
+    expect((await engineError()).code).toBe('stale');
+  });
+
+  it('a failed injection is retried on the same deps: the second call sends a new message and resolves', async () => {
+    const engine = { name: 'engine' };
+    let sent = 0;
+    g.chrome = {
+      runtime: {
+        id: 'ext',
+        sendMessage: () => {
+          sent++;
+          if (sent === 1) return Promise.reject(new Error('Could not establish connection.'));
+          (globalThis as Record<string, unknown>)[ENGINE_GLOBAL] = engine;
+          return Promise.resolve({ ok: true });
+        },
+      },
+    };
+    const deps = chromeDeps();
+    try {
+      await expect(deps.getEngine()).rejects.toBeInstanceOf(ClipError);
+      await expect(deps.getEngine()).resolves.toBe(engine);
+      expect(sent).toBe(2);
+    } finally {
+      delete (globalThis as Record<string, unknown>)[ENGINE_GLOBAL];
+    }
+  });
+
+  it("rejects with 'unknown' when the extension is alive but did not answer", async () => {
+    g.chrome = { runtime: { id: 'ext', sendMessage: () => Promise.reject(new Error('Could not establish connection.')) } };
+    expect((await engineError()).code).toBe('unknown');
+  });
+
+  it("the extension-context copy also says 'stale' when the port cannot open on a lost context", async () => {
+    g.chrome = {
+      runtime: {
+        id: undefined,
+        connect: () => {
+          throw new Error('Extension context invalidated.');
+        },
+      },
+    };
+    const err = await chromeDeps()
+      .extClip({ url: 'https://cdn.test/a.mp4', kind: 'mp4', start: 0, end: 1 }, 'a.mp4', {})
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ClipError);
+    expect((err as ClipError).code).toBe('stale');
+  });
+});

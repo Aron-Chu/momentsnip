@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring workshop, session 3 - Riverbend Video</title>
+<!-- Momentsnip UI harness. The host page and the dashed "harness" strip are scaffolding;
+     the product UI is only what demo/ui-demo.ts mounts with createClipBar / createPill. -->
+<style>
+  :root { color-scheme: dark; --pg:#0f0f12; --pg2:#18181c; --ink:#ececf1; --ink2:#a6a6b0; --line:#2a2a31; }
+  body.light { color-scheme: light; --pg:#f6f6f8; --pg2:#ffffff; --ink:#17171c; --ink2:#5b5b66; --line:#dcdce3; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--pg); color:var(--ink); font:15px/1.5 Georgia, "Times New Roman", serif; }
+  body.busy { background: repeating-linear-gradient(115deg, #ffe14d 0 28px, #ff4fa3 28px 56px, #34e1ff 56px 84px, #ffffff 84px 112px); }
+  body.busy video { filter: brightness(1.45) saturate(1.6); }
+  body.busy .site, body.busy main > *:not(.player), body.busy .strip { background: rgb(255 255 255 / .82); color:#111; }
+  .site { display:flex; align-items:center; gap:24px; padding:12px 24px; border-bottom:1px solid var(--line); background:var(--pg2); }
+  .site b { font: 700 20px/1 Georgia, serif; }
+  .site input { flex:1; max-width:420px; height:34px; border:1px solid var(--line); border-radius:17px; padding:0 14px; background:var(--pg); color:var(--ink); }
+  .site nav { color:var(--ink2); font-size:14px; }
+  main { display:grid; grid-template-columns:minmax(0, 1fr) 280px; gap:24px; max-width:1280px; margin:0 auto; padding:20px 24px 8px; }
+  .player { grid-column:1; background:#000; border-radius:10px; overflow:hidden; aspect-ratio:16/9; }
+  .player video { display:block; width:100%; height:100%; }
+  .info { grid-column:1; }
+  .info h1 { font-size:22px; margin:4px 0 6px; }
+  .info p { color:var(--ink2); margin:6px 0; }
+  aside { grid-column:2; grid-row:1 / span 2; }
+  aside h2 { font-size:15px; margin:0 0 10px; }
+  .rel { display:flex; gap:10px; margin-bottom:12px; font-size:13px; }
+  .rel i { flex:0 0 112px; height:63px; border-radius:6px; background:linear-gradient(135deg,#3b4a6b,#a86d4a); }
+  @media (max-width: 760px) { main { grid-template-columns:1fr; padding:12px; } aside { grid-column:1; grid-row:auto; } .site nav, .site input { display:none; } }
+  .strip { max-width:1280px; margin:16px auto 40px; padding:12px 24px; border:2px dashed #888; font:13px/1.4 Consolas, monospace; background:var(--pg2); }
+  .strip h2 { font:700 13px/1 Consolas, monospace; margin:0 0 8px; }
+  .strip button { font:12px Consolas, monospace; margin:2px; padding:4px 8px; background:#ddd; color:#111; border:1px solid #777; border-radius:0; cursor:pointer; }
+  .strip button[aria-pressed="true"] { background:#333; color:#fff; }
+  .strip output { display:block; margin-top:6px; color:var(--ink2); white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<header class="site"><b>Riverbend</b><input type="search" placeholder="Search videos" aria-label="Search videos"><nav>Home · Library · Upload</nav></header>
+<main>
+  <div class="player"><video id="v" src="/media/faststart.mp4" controls muted playsinline preload="auto"></video></div>
+  <div class="info">
+    <h1>Spring workshop, session 3: lighting a small set</h1>
+    <p>Riverbend Studio · 2,140 views · 3 days ago</p>
+    <p>We rebuild the key light from scratch, then swap it for a single bounce card and compare.</p>
+  </div>
+  <aside>
+    <h2>Up next</h2>
+    <div class="rel"><i></i><span>Session 2: choosing a lens for interviews</span></div>
+    <div class="rel"><i></i><span>Gaffer tape, ranked</span></div>
+    <div class="rel"><i></i><span>Session 4: sound on a budget</span></div>
+  </aside>
+</main>
+
+<section class="strip" aria-label="Harness controls, not part of Momentsnip">
+  <h2>UI harness (not part of Momentsnip). Progress, marks and the 2 h window below are harness fakes.</h2>
+  <div>
+    page: <button data-page="light" aria-pressed="false">light</button><button data-page="busy" aria-pressed="false">busy</button><button data-f="rtl" aria-pressed="false">RTL</button>
+    · <button data-f="open">open bar</button><button data-f="pill">show pill</button><button data-f="close">destroy bar</button><button data-f="fullscreen">fullscreen player</button><button data-f="fullscreen-video">fullscreen &lt;video&gt;</button>
+  </div>
+  <div>
+    mode: <button data-f="mp4">fast MP4</button><button data-f="hls">fast HLS (3 heights)</button><button data-f="record">records in real time</button>
+    · <button data-f="marks" aria-pressed="false">HLS marks + chapters</button><button data-f="long" aria-pressed="false">2 h window</button>
+  </div>
+  <div>
+    state: <button data-f="ready">ready</button><button data-f="saving">saving</button><button data-f="recording">recording</button><button data-f="saved">saved</button><button data-f="notice">notice + actions</button><button data-f="error">network error</button><button data-f="drm">DRM stop</button><button data-f="blocked">blocked host</button><button data-f="novideo">no video</button><button data-f="toolong">range too long</button>
+  </div>
+  <output id="log" aria-live="off"></output>
+</section>
+<script src="./build/ui-demo.js"></script>
+</body>
+</html>

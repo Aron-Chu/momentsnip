@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture: two videos</title>
+    <style>body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f6f6f4;color:#1b1b1f}header{background:#1b1b1f;color:#fff;padding:12px 24px}header nav a{color:#ddd;margin-right:16px;text-decoration:none}main{max-width:760px;margin:24px auto;padding:0 16px}video{display:block;width:100%;max-width:640px;background:#000}</style>
+  </head>
+  <body>
+    <header><nav><a href="#">Home</a><a href="#">Videos</a><a href="#">About</a></nav></header>
+    <main>
+      <h1>Two angles</h1>
+      <p>Two full-size players and one tiny preview.</p>
+      <h2>Main camera</h2>
+      <video id="first" controls muted playsinline width="640" height="360"></video>
+      <h2>Second angle</h2>
+      <video id="second" controls muted playsinline width="640" height="360"></video>
+      <h2>Preview</h2>
+      <video id="tiny" controls muted playsinline width="160" height="90" style="width:160px;height:90px"></video>
+    </main>
+    <script>
+      const q = new URLSearchParams(location.search);
+      // ?media= may be a base URL or a bare origin (then /media/ is appended).
+      function mediaBase() {
+        const u = new URL(q.get("media") || "/media/", location.href);
+        if (u.pathname === "/") u.pathname = "/media/";
+        if (!u.pathname.endsWith("/")) u.pathname += "/";
+        return u.href;
+      }
+      document.getElementById("first").src = mediaBase() + "faststart.mp4";
+      document.getElementById("second").src = mediaBase() + "short.mp4";
+      document.getElementById("tiny").src = mediaBase() + "tiny.mp4";
+    </script>
+  </body>
+</html>

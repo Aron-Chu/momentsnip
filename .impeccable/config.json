@@ -1,0 +1,44 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "tests/fixtures/pages/hostile-css.html"
+        ],
+        "createdAt": "2026-12-09T02:10:20.959Z",
+        "reason": "fixtures-tooling engineer: deliberately hostile test fixture page (task spec asks for aggressive global CSS)"
+      },
+      {
+        "rule": "ai-color-palette",
+        "value": "*",
+        "files": [
+          "tests/fixtures/pages/*.html"
+        ],
+        "createdAt": "2026-12-09T02:20:00.000Z",
+        "reason": "Orchestrator triage: test fixture pages imitate arbitrary third-party host sites (one deliberately hostile) so the extension can be tested over them; they are not product UI and never ship"
+      },
+      {
+        "rule": "tight-leading",
+        "value": "*",
+        "files": [
+          "tests/fixtures/pages/*.html"
+        ],
+        "createdAt": "2026-12-09T02:20:00.000Z",
+        "reason": "Orchestrator triage: test fixture pages imitate arbitrary third-party host sites (one deliberately hostile) so the extension can be tested over them; they are not product UI and never ship"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "tests/fixtures/pages/*.html"
+        ],
+        "createdAt": "2026-12-09T02:20:00.000Z",
+        "reason": "Orchestrator triage: test fixture pages imitate arbitrary third-party host sites (one deliberately hostile) so the extension can be tested over them; they are not product UI and never ship"
+      }
+    ]
+  }
+}

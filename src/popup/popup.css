@@ -1,0 +1,417 @@
+/* Momentsnip popup. Neutral greys and one lime accent, the same values as the bar (src/ui/styles.ts, DESIGN §2).
+   tests/unit/styles.test.ts keeps the dark text, accent and focus tokens equal to the bar's. */
+:root {
+  color-scheme: dark;
+  --pp-page: #0e0e10;
+  --pp-card: #17171a;
+  --pp-well: #1f1f23;
+  --pp-line: rgba(255, 255, 255, 0.08);
+  --pp-line-strong: rgba(255, 255, 255, 0.16);
+  /* The URL field's edge: 3:1 or more on the card, so its extent shows. */
+  --pp-field-edge: #6b6b74;
+  --pp-text: #fafafa;
+  --pp-text-2: #a1a1aa;
+  --pp-text-3: #9a9aa4;
+  --pp-ok: #22c55e;
+  --pp-bad: #f87171;
+  --pp-accent: #e8ff5a;
+  --pp-on-accent: #0b0d00;
+  /* Switch: off track, on track and its knob. */
+  --pp-track: #6b6b74;
+  --pp-on: var(--pp-accent);
+  --pp-on-knob: var(--pp-on-accent);
+  --pp-focus: rgb(255 255 255 / 0.9);
+  --pp-fast: 100ms;
+  --pp-ui: 140ms;
+  --pp-ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --pp-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Light: the lime fill with ink text still works, but a thin lime part on white is about 1.1:1,
+   so the switch and the focus ring use ink here. */
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --pp-page: #f4f4f5;
+    --pp-card: #fff;
+    --pp-well: #f4f4f5;
+    --pp-line: rgba(14, 14, 16, 0.1);
+    --pp-line-strong: rgba(14, 14, 16, 0.22);
+    --pp-field-edge: #8a8a93;
+    --pp-text: #0e0e10;
+    --pp-text-2: #3f3f46;
+    --pp-text-3: #52525b;
+    --pp-ok: #15803d;
+    --pp-bad: #b91c1c;
+    --pp-track: #8a8a93;
+    --pp-on: #0b0d00;
+    --pp-on-knob: var(--pp-accent);
+    --pp-focus: #0b0d00;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* The Make form and Remove are shown and hidden with the attribute; a display rule must not undo it. */
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--pp-page);
+}
+
+body {
+  width: 320px;
+  color: var(--pp-text);
+  font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+p,
+h1,
+h2 {
+  margin: 0;
+}
+
+h2 {
+  font: inherit;
+}
+
+.pp {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+
+.pp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 2px 4px;
+}
+
+.pp-mark {
+  flex: none;
+  color: var(--pp-text);
+}
+
+.pp-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.pp-top,
+.pp-group,
+.pp-form {
+  display: grid;
+  gap: 8px;
+}
+
+.pp-top {
+  padding: 0 2px 4px;
+}
+
+/* One card for the settings, the groups split by a hairline. */
+.pp-card {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  background: var(--pp-card);
+  border: 1px solid var(--pp-line);
+  border-radius: 12px;
+}
+
+.pp-group + .pp-group {
+  padding-top: 12px;
+  border-top: 1px solid var(--pp-line);
+}
+
+.pp-status {
+  color: var(--pp-text-2);
+}
+
+.pp-status[data-tone="bad"] {
+  color: var(--pp-bad);
+}
+
+.pp-primary {
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: var(--pp-accent);
+  color: var(--pp-on-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter var(--pp-ui) var(--pp-ease-standard), transform var(--pp-ui) var(--pp-ease-standard);
+}
+
+/* Lime on a light page is about 1.1:1: a hairline gives the button its edge. This comes after
+   .pp-primary, whose border shorthand would otherwise reset the colour. */
+@media (prefers-color-scheme: light) {
+  .pp-primary {
+    border-color: var(--pp-line-strong);
+  }
+}
+
+.pp-primary:hover {
+  filter: brightness(0.92);
+}
+
+.pp-primary:active {
+  transform: scale(0.97);
+  transition-duration: var(--pp-fast);
+  transition-timing-function: var(--pp-ease-out);
+}
+
+.pp-primary[aria-disabled="true"] {
+  opacity: 0.45;
+  filter: none;
+  transform: none;
+  cursor: not-allowed;
+}
+
+.pp-primary[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.8;
+}
+
+.pp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pp-label {
+  font-weight: 600;
+}
+
+/* Set up Make / Edit / Done and Remove: quiet bordered buttons, so they read as controls, not text. */
+.pp-links {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.pp-link {
+  min-width: 24px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--pp-line-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--pp-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--pp-ui) var(--pp-ease-standard);
+}
+
+.pp-link:hover {
+  background: var(--pp-well);
+}
+
+.pp-hint,
+.pp-quiet,
+.pp-foot {
+  color: var(--pp-text-3);
+  font-size: 12px;
+}
+
+.pp-msg {
+  font-size: 12px;
+}
+
+.pp-msg:empty {
+  display: none;
+}
+
+.pp-msg[data-tone="ok"] {
+  color: var(--pp-ok);
+}
+
+.pp-msg[data-tone="bad"] {
+  color: var(--pp-bad);
+}
+
+/* switch: 34x20 track, 14 px knob (StreamPulse toggle). Its label turns it too. */
+label[for="all"] {
+  cursor: pointer;
+}
+
+.pp-switch {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--pp-track);
+  cursor: pointer;
+  transition: background-color var(--pp-ui) var(--pp-ease-standard);
+}
+
+/* The hit area: 44 x 32 around the track, 44 x 44 on touch (the row grows to match). */
+.pp-switch::before {
+  content: "";
+  position: absolute;
+  inset: -7px -6px;
+}
+
+@media (pointer: coarse) {
+  .pp-row {
+    min-height: 44px;
+  }
+
+  .pp-switch::before {
+    inset: -13px -6px;
+  }
+
+  .pp-primary {
+    height: 48px;
+  }
+
+  .pp-input,
+  .pp-link {
+    min-width: 44px;
+    height: 44px;
+  }
+}
+
+.pp-knob {
+  position: absolute;
+  top: 2px;
+  inset-inline-start: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: translate var(--pp-ui) var(--pp-ease-out), background-color var(--pp-ui) var(--pp-ease-standard);
+}
+
+.pp-switch[aria-checked="true"] {
+  background: var(--pp-on);
+}
+
+.pp-switch[aria-checked="true"] .pp-knob {
+  translate: 14px 0;
+  background: var(--pp-on-knob);
+}
+
+[dir="rtl"] .pp-switch[aria-checked="true"] .pp-knob {
+  translate: -14px 0;
+}
+
+.pp-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--pp-field-edge);
+  border-radius: 9px;
+  background: var(--pp-well);
+  color: var(--pp-text);
+  font: inherit;
+  transition: border-color var(--pp-ui) var(--pp-ease-standard);
+}
+
+.pp-input::placeholder {
+  color: var(--pp-text-3);
+}
+
+.pp-input:hover {
+  border-color: var(--pp-text-3);
+}
+
+.pp-input[aria-invalid="true"] {
+  border-color: var(--pp-bad);
+}
+
+.pp-quiet {
+  padding: 2px 4px 0;
+}
+
+.pp-foot {
+  display: grid;
+  gap: 2px;
+  padding: 0 4px 2px;
+}
+
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--pp-focus);
+  outline-offset: 2px;
+}
+
+.pp-input:focus-visible {
+  outline-offset: 1px;
+  border-color: transparent;
+}
+
+/* Reduced motion: nothing travels or scales; colour and border fades stay (they are not motion). */
+@media (prefers-reduced-motion: reduce) {
+  .pp-knob {
+    transition: none;
+  }
+
+  .pp-primary {
+    transition-property: filter;
+  }
+
+  .pp-primary:active {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .pp-card,
+  .pp-primary,
+  .pp-input {
+    border-color: CanvasText;
+  }
+
+  .pp-link {
+    border-color: ButtonText;
+  }
+
+  .pp-primary[aria-disabled="true"] {
+    color: GrayText;
+    border-color: GrayText;
+    opacity: 1;
+  }
+
+  .pp-switch {
+    border-color: ButtonText;
+    background: Canvas;
+  }
+
+  .pp-knob {
+    top: 2px;
+    background: ButtonText;
+  }
+
+  .pp-switch[aria-checked="true"] {
+    background: Highlight;
+  }
+
+  .pp-switch[aria-checked="true"] .pp-knob {
+    background: HighlightText;
+  }
+
+  :focus-visible {
+    outline-color: Highlight;
+  }
+}

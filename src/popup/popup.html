@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark light">
+<title>Momentsnip</title>
+<link rel="stylesheet" href="popup.css">
+<script src="popup.js" defer></script>
+</head>
+<body>
+<main class="pp">
+  <header class="pp-head">
+    <svg class="pp-mark" viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" focusable="false" fill="currentColor">
+      <rect x="2" y="7" width="12" height="1" opacity="0.4"/>
+      <rect x="6" y="6" width="4" height="3" rx="0.5"/>
+      <path d="M4 3h2v1H5v7h1v1H4z M12 3h-2v1h1v7h-1v1h2z"/>
+    </svg>
+    <h1 id="title" class="pp-title"></h1>
+  </header>
+
+  <section class="pp-top">
+    <button id="clip" class="pp-primary" type="button" aria-describedby="status"></button>
+    <p id="status" class="pp-status" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="pp-card">
+    <div class="pp-group">
+      <div class="pp-row">
+        <label id="all-label" class="pp-label" for="all"></label>
+        <button id="all" class="pp-switch" type="button" role="switch" aria-checked="false"
+                aria-labelledby="all-label" aria-describedby="all-hint all-msg"><span class="pp-knob"></span></button>
+      </div>
+      <p id="all-hint" class="pp-hint"></p>
+      <p id="all-msg" class="pp-msg" aria-live="polite"></p>
+    </div>
+    <div class="pp-group">
+      <div class="pp-row">
+        <h2 id="make-title" class="pp-label"></h2>
+        <div class="pp-links">
+          <button id="make-clear" class="pp-link" type="button" hidden></button>
+          <button id="make-edit" class="pp-link" type="button" aria-expanded="false" aria-controls="make-form"></button>
+        </div>
+      </div>
+      <p id="make-dest" class="pp-hint"></p>
+      <div id="make-form" class="pp-form" hidden>
+        <label id="url-label" class="pp-label" for="url"></label>
+        <input id="url" class="pp-input" type="url" inputmode="url" spellcheck="false" autocomplete="off"
+               aria-describedby="url-hint url-msg">
+        <p id="url-hint" class="pp-hint"></p>
+      </div>
+      <p id="url-msg" class="pp-msg" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <p id="shortcut" class="pp-quiet"></p>
+
+  <footer class="pp-foot">
+    <p id="rights"></p>
+    <p id="privacy"></p>
+  </footer>
+</main>
+</body>
+</html>

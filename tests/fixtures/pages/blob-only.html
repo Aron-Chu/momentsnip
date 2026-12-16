@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture: blob-only</title>
+    <style>body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f6f6f4;color:#1b1b1f}header{background:#1b1b1f;color:#fff;padding:12px 24px}header nav a{color:#ddd;margin-right:16px;text-decoration:none}main{max-width:760px;margin:24px auto;padding:0 16px}video{display:block;width:100%;max-width:640px;background:#000}</style>
+  </head>
+  <body>
+    <header><nav><a href="#">Home</a><a href="#">Videos</a><a href="#">About</a></nav></header>
+    <main>
+      <h1>Members clip</h1>
+      <p>Plays fMP4 through MediaSource from extension-less /opaque/ URLs, so currentSrc is blob: and no media URL is detectable.</p>
+      <video id="main" controls muted playsinline width="640" height="360"></video>
+    </main>
+    <script>
+      const q = new URLSearchParams(location.search);
+      // ?media= may be a base URL or a bare origin (then /media/ is appended).
+      function mediaBase() {
+        const u = new URL(q.get("media") || "/media/", location.href);
+        if (u.pathname === "/") u.pathname = "/media/";
+        if (!u.pathname.endsWith("/")) u.pathname += "/";
+        return u.href;
+      }
+      // Same origin on purpose: the /opaque/ aliases live on the page server. No ?media= here.
+      (async () => {
+        const v = document.getElementById("main");
+        v.dataset.blobOnly = "loading";
+        const get = async (name) => {
+          const res = await fetch("/opaque/" + name);
+          return res.ok ? res.arrayBuffer() : null;
+        };
+        const append = (sb, data) => new Promise((ok) => { sb.addEventListener("updateend", ok, { once: true }); sb.appendBuffer(data); });
+        const { mime } = JSON.parse(new TextDecoder().decode(await get("clip-codecs")));
+        const ms = new MediaSource();
+        v.src = URL.createObjectURL(ms);
+        await new Promise((ok) => ms.addEventListener("sourceopen", ok, { once: true }));
+        const sb = ms.addSourceBuffer(mime);
+        await append(sb, await get("clip-init"));
+        for (let i = 0; ; i++) {
+          const seg = await get("clip-" + i);
+          if (!seg) break;
+          await append(sb, seg);
+        }
+        // ?long=<s>: the stream says it runs that long (an hour-long video whose first minute is loaded), so
+        // the bar shows hour timecodes. Otherwise it ends where the media ends.
+        const long = Number(q.get("long"));
+        if (long > 0) ms.duration = long;
+        else ms.endOfStream();
+        v.dataset.blobOnly = "ready";
+      })().catch((e) => { document.getElementById("main").dataset.blobOnly = "error:" + e.message; });
+      // ?w=<px>: the player's CSS width (layout tests); height follows 16:9.
+      (function size(v) {
+        const w = Number(q.get("w"));
+        if (!(w > 0)) return;
+        document.querySelector("main").style.maxWidth = w + 32 + "px";
+        v.style.maxWidth = "none";
+        v.style.width = w + "px";
+        v.style.height = Math.round((w * 9) / 16) + "px";
+      })(document.getElementById("main"));
+    </script>
+  </body>
+</html>

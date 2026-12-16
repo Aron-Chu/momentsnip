@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture: video and framed player</title>
+    <style>body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f6f6f4;color:#1b1b1f}header{background:#1b1b1f;color:#fff;padding:12px 24px}header nav a{color:#ddd;margin-right:16px;text-decoration:none}main{margin:24px auto;padding:0 16px}.row{display:flex;gap:16px;align-items:flex-start}video{display:block;width:500px;height:281px;background:#000}iframe{border:0}</style>
+  </head>
+  <body>
+    <header><nav><a href="#">Home</a><a href="#">Videos</a><a href="#">About</a></nav></header>
+    <main>
+      <h1>Watch party</h1>
+      <div class="row">
+        <video id="main" controls muted playsinline width="500" height="281"></video>
+        <!-- Same origin as this page (the e2e build and activeTab both reach it), with its own video. -->
+        <iframe id="player" width="700" height="480" allow="autoplay; fullscreen"></iframe>
+      </div>
+    </main>
+    <script>
+      const q = new URLSearchParams(location.search);
+      // ?media= may be a base URL or a bare origin (then /media/ is appended).
+      function mediaBase() {
+        const u = new URL(q.get("media") || "/media/", location.href);
+        if (u.pathname === "/") u.pathname = "/media/";
+        if (!u.pathname.endsWith("/")) u.pathname += "/";
+        return u.href;
+      }
+      document.getElementById("main").src = mediaBase() + "short.mp4";
+      document.getElementById("player").src = new URL("/pages/mp4.html", location.href).href;
+    </script>
+  </body>
+</html>

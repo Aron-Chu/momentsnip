@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture: hostile CSS</title>
+    <style>
+      /* Aggressive global rules a careless site might ship: anything we inject must survive them. */
+      * { all: unset !important; box-sizing: content-box !important; font: 900 22px/1 Impact, fantasy !important; color: #f0f !important; }
+      head, script, style, title, meta { display: none !important; }
+      html, body, main, header, section, div, h1, p { display: block !important; }
+      body { transform: rotate(0.0001deg) scale(1) !important; filter: contrast(1.01) !important; margin: 0 !important; overflow: hidden scroll !important; }
+      div, span, button, section { position: relative !important; z-index: 2147483647 !important; }
+      iframe, dialog, [popover], [role="dialog"] { display: none !important; }
+      video { display: block !important; width: 640px !important; height: 360px !important; background: #000 !important; }
+      #cookie-wall { position: fixed !important; inset: auto 0 0 0 !important; height: 64px !important; background: rgba(255, 0, 255, 0.85) !important; z-index: 2147483647 !important; pointer-events: none !important; }
+      #sticky-ad { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 40px !important; background: #ff0 !important; z-index: 2147483646 !important; }
+      ::selection { background: #0f0 !important; }
+    </style>
+  </head>
+  <body>
+    <div id="sticky-ad">إعلان ثابت فوق كل شيء</div>
+    <header><h1>موقع بأنماط عدائية</h1></header>
+    <main>
+      <p>Right-to-left page with transformed body, all: unset on everything and max z-index layers.</p>
+      <video id="main" controls muted playsinline width="640" height="360"></video>
+    </main>
+    <div id="cookie-wall">نحن نستخدم ملفات تعريف الارتباط</div>
+    <script>
+      const q = new URLSearchParams(location.search);
+      function mediaBase() {
+        const u = new URL(q.get("media") || "/media/", location.href);
+        if (u.pathname === "/") u.pathname = "/media/";
+        if (!u.pathname.endsWith("/")) u.pathname += "/";
+        return u.href;
+      }
+      document.getElementById("main").src = mediaBase() + "faststart.mp4";
+    </script>
+  </body>
+</html>
