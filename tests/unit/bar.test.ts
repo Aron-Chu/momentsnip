@@ -540,27 +540,18 @@ describe('bar fixes (review wave)', () => {
     expect($('#pc-mode').textContent).toBe(`${t('modeRecord')} · takes 30 s`);
   });
 
-  it('with a hand-off address, a selection longer than Make takes gets a hint, and Save still works', () => {
-    const { bar, $, cb } = open({ handoff: true, range: { start: 0, end: 61 } });
-    expect($('#pc-msg').textContent).toBe(t('noticeMakeLimit'));
-    expect($('#pc-msg').dataset.tone).toBe('info');
+  it.each([true, false])('a 61 s selection keeps the ordinary save messages (hand-off: %s)', (handoff) => {
+    const { bar, $, cb } = open({ handoff, range: { start: 0, end: 61 } });
+    expect($('#pc-msg').textContent).toBe(t('rightsLine'));
     expect($('.save').getAttribute('aria-disabled')).toBeNull();
     $('.save').click();
     expect(cb.onSave).toHaveBeenCalledTimes(1);
-    bar.update({ range: { start: 0, end: 60 } });
-    expect($('#pc-msg').textContent).toBe(t('rightsLine'));
-    bar.update({ range: { start: 0, end: 90 }, handoff: false });
-    expect($('#pc-msg').textContent).toBe(t('rightsLine'));
-  });
 
-  it('a saved clip longer than Make takes says so instead of "drop the file in"', () => {
-    const { bar, $ } = open({ handoff: true, range: { start: 0, end: 90 } });
-    const handoff = [{ id: 'open-handoff' as const, label: t('actionOpenHandoff') }];
-    bar.update({ state: { kind: 'saved', filename: 'c.mp4', actions: handoff, confirmed: true } });
-    expect($('.toast .tt').textContent).toBe(t('toastSavedMakeLimit', 'c.mp4'));
-    bar.update({ state: { kind: 'saved', filename: 'd.mp4', actions: handoff } });
-    expect($('.toast .tt').textContent).toBe(t('toastStartedMakeLimit', 'd.mp4'));
-    expect($('.toast .tt').textContent).not.toMatch(/drop the file in/);
+    const actions = handoff ? [{ id: 'open-handoff' as const, label: t('actionOpenHandoff') }] : [];
+    bar.update({ state: { kind: 'saved', filename: 'c.mp4', actions, confirmed: true } });
+    expect($('.toast .tt').textContent).toBe(t(handoff ? 'toastSavedHandoff' : 'toastSaved', 'c.mp4'));
+    bar.update({ state: { kind: 'saved', filename: 'd.mp4', actions } });
+    expect($('.toast .tt').textContent).toBe(t(handoff ? 'toastStartedHandoff' : 'toastStarted', 'd.mp4'));
   });
 
   it("a notice's primary action is the one lime action: Save goes quiet next to it", () => {

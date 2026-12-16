@@ -635,30 +635,6 @@
       }
     }
   },
-  "toastSavedMakeLimit": {
-    "message": "Saved $FILE$ to Downloads. It is longer than the 60 seconds Make accepts.",
-    "description": "As toastSavedHandoff, for a clip longer than Make accepts. The save itself is fine; Make keeps its own rules.",
-    "placeholders": {
-      "file": {
-        "content": "$1",
-        "example": "clip-my-stream-4m30s-5m00s.mp4"
-      }
-    }
-  },
-  "toastStartedMakeLimit": {
-    "message": "Download started: $FILE$. It is longer than the 60 seconds Make accepts.",
-    "description": "As toastStartedHandoff, for a clip longer than Make accepts.",
-    "placeholders": {
-      "file": {
-        "content": "$1",
-        "example": "clip-my-stream-4m30s-5m00s.mp4"
-      }
-    }
-  },
-  "noticeMakeLimit": {
-    "message": "Make accepts videos up to 60 seconds and 100 MB. This clip still saves to Downloads.",
-    "description": "Info line while a ReplayForge address is set and the selection is longer than Make accepts. Saving is not blocked; Make keeps its own rules."
-  },
   "popupStatusOnClick": {
     "message": "Momentsnip looks at a tab only when you click this button or use the shortcut.",
     "description": "Popup, under the main button, while Work on all sites is off: when Momentsnip reads the current tab."

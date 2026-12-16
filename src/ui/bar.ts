@@ -635,10 +635,6 @@ ${t(record ? 'modeRecordHint' : 'modeFastHint', formatDuration(m.range.end - m.r
           ? t('noticeTooShort', formatDuration(LIMITS.minClip))
           : t('noticeTooLong', formatDuration(m.maxClip));
       tone = 'warn';
-    } else if (m.handoff && m.range.end - m.range.start > LIMITS.makeClip && !busyKind(s)) {
-      // A hint, not a check: the save goes ahead, Make keeps its own rules.
-      text = t('noticeMakeLimit');
-      tone = 'info';
     }
     setText(msg, text);
     setAttr(msg, 'data-tone', tone || null);
@@ -745,12 +741,10 @@ ${t(record ? 'modeRecordHint' : 'modeFastHint', formatDuration(m.range.end - m.r
     const marker = '\u0001';
     // With the hand-off, say what to do with the file: the editor does not pick it up by itself.
     const handoff = actions.some((a) => a.id === 'open-handoff');
-    // Longer than Make takes: say so instead of "drop the file in". A hint; Make keeps its own rules.
-    const long = handoff && m.range.end - m.range.start > LIMITS.makeClip;
     // "Saved" only when Chrome reported the download complete; a page-side save only knows the browser took it.
     const key = confirmed
-      ? long ? 'toastSavedMakeLimit' : handoff ? 'toastSavedHandoff' : 'toastSaved'
-      : long ? 'toastStartedMakeLimit' : handoff ? 'toastStartedHandoff' : 'toastStarted';
+      ? handoff ? 'toastSavedHandoff' : 'toastSaved'
+      : handoff ? 'toastStartedHandoff' : 'toastStarted';
     const [before = '', after = ''] = t(key, marker).split(marker);
     const b = document.createElement('b');
     b.textContent = filename;
@@ -896,7 +890,7 @@ ${t(record ? 'modeRecordHint' : 'modeFastHint', formatDuration(m.range.end - m.r
     }
     renderChip();
     if ('playingSelection' in patch) renderPlay();
-    if (patch.state || patch.maxClip !== undefined || rangeIn || patch.mode || 'handoff' in patch) renderState();
+    if (patch.state || patch.maxClip !== undefined || rangeIn || patch.mode) renderState();
     else readouts(current(), gesture ? gesture.edge : null);
     // Anything that can change the bar's height re-places it: a new kind, a new notice/stop/toast (other sentence
     // or actions), a range or limit that changes the message line, mode, heights. Progress ticks (same busy

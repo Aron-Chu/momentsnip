@@ -33,8 +33,6 @@ export const LIMITS = {
   maxFastClip: 600,
   /** Longest real-time recording, seconds. */
   maxRecordClip: 300,
-  /** Longest video Make accepts, seconds: past it the bar says so but still saves (REQUIREMENTS §6). */
-  makeClip: 60,
   /** Default selection length when the bar opens, seconds. */
   defaultClip: 30,
   /** A video must be at least this big on screen to be eligible. */
@@ -306,7 +304,7 @@ export interface BarModel {
   height: number | null;
   /** Longest range allowed in the current mode, seconds. */
   maxClip: number;
-  /** A Make address is set: a range past LIMITS.makeClip gets a hint. */
+  /** Whether a Make address is set. */
   handoff?: boolean;
 }
 
