@@ -311,7 +311,7 @@ export interface BarModel {
   height: number | null;
   /** Longest range allowed in the current mode, seconds. */
   maxClip: number;
-  /** Whether a Make address is set. */
+  /** Whether a Tiltup address is set (builds with the hand-off only). */
   handoff?: boolean;
 }
 
@@ -349,7 +349,7 @@ export interface ClipBar {
 // ---------------------------------------------------------------------------
 
 export interface Settings {
-  /** ReplayForge base URL for the "Open Make" hand-off (+ /editor); empty hides it. */
+  /** Tiltup base address for the "Open Tiltup" hand-off (+ /editor); empty hides it. Builds with the hand-off only. */
   handoffUrl: string;
 }
 

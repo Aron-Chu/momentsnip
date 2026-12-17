@@ -354,7 +354,7 @@ label[for="all"] {
 
 /* handoff */
 /* The editor hand-off group: only builds with the hand-off keep this block (dropHandoff in scripts/build-config.mjs). */
-/* The Make form and Remove are shown and hidden with the attribute; a display rule must not undo it. */
+/* The Tiltup form and Remove are shown and hidden with the attribute; a display rule must not undo it. */
 [hidden] {
   display: none !important;
 }
@@ -368,7 +368,7 @@ h2 {
   border-top: 1px solid var(--pp-line);
 }
 
-/* Set up Make / Edit / Done and Remove: quiet bordered buttons, so they read as controls, not text. */
+/* Set up Tiltup / Edit / Done and Remove: quiet bordered buttons, so they read as controls, not text. */
 .pp-links {
   display: flex;
   flex: none;

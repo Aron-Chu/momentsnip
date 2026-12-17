@@ -660,7 +660,7 @@ describe('save', () => {
     expect(bar.model.state).toEqual({ kind: 'saved', filename: 'clip-my-show-0m45s-1m15s.mp4', actions: [] });
   });
 
-  it('offers the hand-off only when a ReplayForge URL is set', async () => {
+  it('offers the hand-off only when a Tiltup address is set', async () => {
     const ctx = setup({ handoffUrl: 'https://rf.test' });
     const { bar } = open(ctx);
     await tick();

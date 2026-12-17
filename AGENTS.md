@@ -1,9 +1,11 @@
 # Momentsnip — agent pointer
 
 Momentsnip is a Chrome extension (Manifest V3) that saves only a
-chosen section of a web video as an MP4. It was split out of ReplayForge on
-16 Dec 2026. It shares no code with ReplayForge; it can hand a
-saved clip to ReplayForge's editor, which the user opens themselves.
+chosen section of a web video as an MP4. It was split out of the Tiltup
+editor's codebase on 16 Dec 2026 and shares no code with it. The developer
+build can hand a saved clip to Tiltup, which the user opens themselves; the
+Web Store build leaves that hand-off out until Tiltup is open. Website:
+https://momentsnip.com/.
 
 ## Read first
 
@@ -11,7 +13,7 @@ saved clip to ReplayForge's editor, which the user opens themselves.
 |------|----------|
 | What it must do, and its limits | [docs/REQUIREMENTS.md](./docs/REQUIREMENTS.md) |
 | How it works | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) |
-| Look and feel (neutral glass, one lime accent, no violet) | [docs/DESIGN.md](./docs/DESIGN.md) |
+| Look and feel (neutral glass, one lime accent, the orange mark, no violet) | [docs/DESIGN.md](./docs/DESIGN.md) |
 | Measured speeds | [docs/BENCHMARKS.md](./docs/BENCHMARKS.md) |
 | Trying it as a user | [README.md](./README.md) |
 
@@ -34,5 +36,12 @@ issues as `SECURITY.md` says, never in a public issue.
 
 - Never claim a real-site, store or native-menu result that a person has not
   checked by hand. Tests use generated media on a local server.
-- The picker is close to its gzip size budget. Cut elsewhere before it grows.
+- The service worker, boot and picker bundles are close to their gzip size
+  budgets. Cut elsewhere before one grows; never raise a budget.
+- Hand-off code (Tiltup) reads `__PC_HANDOFF__` bare, so the store build drops
+  it; its popup markup sits between `handoff` comment markers and its messages
+  are listed in `HANDOFF_MESSAGES` (`scripts/build-config.mjs`).
+- Links to the website come from `SITE_LINKS` in `src/shared/site.ts`: short
+  `momentsnip.com/go/...` addresses the site redirects. Change where they lead
+  on the site, not here.
 - Keep Linear issue IDs out of branch names, commit messages and PR text.

@@ -20,13 +20,14 @@ the range feel from the BrainChat combined graph.
    a drag or keyboard focus is on it. The animation loop stops when nothing
    moves.
 5. **Neutral glass, one accent** (owner decision, 9 Dec 2026). The ground,
-   greys, borders, focus rings, handles' keylines and the mark carry no hue:
-   no violet or lavender anywhere. The one accent is lime `#e8ff5a`, with ink
-   `#0b0d00` for text on it, and it means two things only: **Save** and **the
-   selection**. Other colour is meaning: amber for recording and warnings, red
-   for errors, green for saved. This departs from the StreamPulse rule that
-   violet is the mark; the system font and the extension's curves and
-   durations stay.
+   greys, borders, focus rings and handles' keylines carry no hue: no violet
+   or lavender anywhere. The one accent is lime `#e8ff5a`, with ink `#0b0d00`
+   for text on it, and it means two things only: **Save** and **the
+   selection**. The Momentsnip mark is the toolbar icon's orange `#ff895e`
+   (§2): a brand mark, never an action or a state. Other colour is meaning:
+   amber for recording and warnings, red for errors, green for saved. This
+   departs from the StreamPulse rule that violet is the mark; the system font
+   and the extension's curves and durations stay.
 
 ## 2. Tokens
 
@@ -37,7 +38,7 @@ The `--sc-*` set lives on `.L` inside the shadow root (`src/ui/styles.ts`):
 | `--sc-accent` | `#e8ff5a` | Save, handles, the selection (canvas `lit`, `sel`, `edge`) |
 | `--sc-on-accent` | `#0b0d00` | text and grip lines on lime (17.6:1) |
 | `--sc-text` | `#fafafa` | values, the clip length, emphasis |
-| `--sc-text-2` | `#a1a1aa` | In/Out at rest, chip detail, icons, the mark |
+| `--sc-text-2` | `#a1a1aa` | In/Out at rest, chip detail, icons |
 | `--sc-text-3` | `#9a9aa4` | labels, the rights line |
 | `--sc-toast` | `#1a1a1d` | raised surfaces: menu, "Whole video" |
 | `--sc-border` / `--sc-border-hi` | white at .14 / .28 | chip, Close, menu; hover |
@@ -224,10 +225,11 @@ saved. The brand name is not shown in the bar; the mark is.
   only for a download Chrome reported complete, a neutral arrow for a started
   one; an interrupted download ends as a notice, never as saved. The file name
   is cut with an ellipsis and its full name is in the title; under 480 px the
-  sentence flows over several lines. With the Make hand-off set it ends "Open
-  Make, then drop the file in." (after a started download: "When it finishes,
-  open Make and drop the file in.") with the Open Make action, a quiet
-  bordered button. The sentence is the same for every clip length. A toast
+  sentence flows over several lines. In the developer build, with a Tiltup
+  address set, it reads "Saved <file>. Open Tiltup, then choose the file."
+  (after a started download: "Download started for <file>. When it finishes,
+  choose the file in Tiltup.") with the Open Tiltup action, a quiet bordered
+  button. The store build has no hand-off, so no toast offers it. The sentence is the same for every clip length. A toast
   without actions clears after 6 s (not while hovered or focused); a toast
   with an action stays until the next state change, range edit or close.
 
@@ -252,8 +254,8 @@ the button press do not move, colour fades stay.
 
 ## 6. The picker
 
-- **Clip pill:** `[◧ Clip]`, 28 px tall, radius 8, the shared glass, 13 px/600
-  text, anchored 10 px inside the video's top-left corner, plus a two-tone
+- **Clip pill:** `[◧ Clip]` (the orange mark, then "Clip" in `#fafafa`), 28 px
+  tall, radius 8, the shared glass, 13 px/600 text, anchored 10 px inside the video's top-left corner, plus a two-tone
   outline on the video rect (1.5 px black at .45 outside, 1.5 px white at .45
   inside) so it shows on light and dark frames. Its focus ring is white with a
   dark halo for the same reason. One per eligible video.
@@ -297,19 +299,31 @@ the timeline container is `direction: ltr`; the text rows may mirror.
 ## 8. Popup
 
 320 px wide, the same neutral tokens as the bar (`--pp-*`, dark by default,
-light with `prefers-color-scheme: light`). From the top: the mark (in
-`currentColor`) and name; the primary button "Clip a video on this page"
-(40 px, 48 px on touch) and under it one sentence on when Momentsnip looks at
-the tab ("only when you click this button or use the shortcut", or, with Work
-on all sites on, that it runs on every site you open); one 12 px radius card
-holding the "Work on all sites" switch (its label turns it too; the hit area
-is 44 × 32 px, 44 × 44 on touch) with its help (off: what it adds and the
-access Chrome will ask for; on: the access it holds and how to remove it) and,
-below a hairline, **Make**: one line on what it adds, or where Open Make goes
-(the saved address + `/editor`), with Set up Make (or Edit and Remove) as
-quiet bordered buttons; the ReplayForge address field opens behind them and
-says it wants the base address. Then the shortcut; the rights line and "Clips
-stay on this computer." Nothing else.
+light with `prefers-color-scheme: light`). From the top: the icon
+(`icon-48.png` at 28 px) and name; the primary button "Clip a video on this
+page" (40 px, 48 px on touch), the first thing keyboard focus reaches, and
+under it one sentence: with Work on all sites off, "Momentsnip looks at a tab
+only when you click this button or use the shortcut."; with it on, "Or hover a
+video for its Clip button." Then one 12 px radius card holding the "Work on
+all sites" switch (its label turns it too; the hit area is 44 × 32 px, 44 × 44
+on touch) with its help. Off: "Adds a Clip button to videos and helps with
+embedded players. Chrome will ask to read and change all your data on all
+websites and to manage your downloads." On: "Momentsnip can read and change all
+your data on all websites and manage your downloads until you turn this off."
+The switch asks Chrome for all sites and downloads in one prompt, so the help
+names both of Chrome's lines, and the access is said once, here, not again
+under the button. Then the shortcut; the rights line and "Clips stay on this
+computer."; and a quiet row of three links, Help, Privacy and Report a
+problem, in the footer's grey, underlined, 24 px tall targets, each opening its
+`https://momentsnip.com/go/...` address in a new tab (`SITE_LINKS` in
+`src/shared/site.ts`; the site redirects them). Nothing else.
+
+The developer build adds, below a hairline in the card, **Tiltup**: one line
+on what it adds, or where Open Tiltup goes (the saved address + `/editor`),
+with Set up Tiltup (or Edit and Remove) as quiet bordered buttons; the Tiltup
+address field opens behind them and says it wants the base address. The store
+build leaves this group, its styles and its messages out
+(`dropHandoff` and `HANDOFF_MESSAGES` in `scripts/build-config.mjs`).
 
 The primary is lime with an ink label in both schemes (on the light page it
 gets a hairline edge). The switch's on track is lime with an ink knob in dark;

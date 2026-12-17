@@ -281,8 +281,8 @@ describe('Work on all sites', () => {
   });
 });
 
-describe('Make', () => {
-  it('without an address: says what it adds, the field waits behind Set up Make', async () => {
+describe('Tiltup', () => {
+  it('without an address: says what it adds, the field waits behind Set up Tiltup', async () => {
     await open();
     expect($('make-title').textContent).toBe(t('popupMakeTitle'));
     expect($('make-dest').textContent).toBe(t('popupMakeOff'));
@@ -309,7 +309,7 @@ describe('Make', () => {
     expect($('make-clear').textContent).toBe(t('popupMakeRemove'));
   });
 
-  it('Remove clears the address, says so, and leaves focus on Set up Make', async () => {
+  it('Remove clears the address, says so, and leaves focus on Set up Tiltup', async () => {
     const { state } = await open({ handoffUrl: 'http://localhost:8096' });
     $('make-clear').focus();
     $('make-clear').click();
@@ -344,7 +344,7 @@ describe('Make', () => {
   });
 });
 
-describe('ReplayForge address', () => {
+describe('Tiltup address', () => {
   const type = async (v: string) => {
     const input = $('url') as HTMLInputElement;
     input.value = v;

@@ -15,6 +15,13 @@
 </p>
 
 <p align="center">
+  Website: <a href="https://momentsnip.com/">momentsnip.com</a> ·
+  <a href="https://momentsnip.com/go/help">Help</a> ·
+  <a href="https://momentsnip.com/go/privacy">Privacy</a> ·
+  <a href="https://momentsnip.com/go/report">Report a problem</a>
+</p>
+
+<p align="center">
   <a href="docs/REQUIREMENTS.md">Requirements</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
   <a href="docs/DESIGN.md">Design</a> ·
@@ -24,15 +31,18 @@
 ![The Momentsnip bar under a video on a test page: a 30-second section from 0:30 to 1:00 is selected, with Fast copy, MP4, 360p and a Save clip button](docs/readme/bar-under-video.png)
 
 Momentsnip requests media from the site serving the video and saves clips on
-your computer. It has no server of its own. If you set a **Tiltup address**
-in the popup, Chrome may sync that setting across your signed-in browsers.
-Leave it blank to hide **Open Tiltup**. Use a plain editor base address
-without personal details, sign-in information or a query string.
+your computer. It has no server of its own. The popup's **Help**, **Privacy**
+and **Report a problem** links open momentsnip.com in a new tab, only when you
+click them.
 
-**Open Tiltup** opens the configured address with `/editor#snip` appended.
-It does not send the video, filename or source page. When the download
-finishes, choose the saved file in the editor. You can also open the
-editor separately and drop the file there.
+The developer build (`npm run build`) can also hand a saved clip to Tiltup, the
+clip editor. The Web Store build leaves this out until Tiltup is open. If you
+set a **Tiltup address** in the developer build's popup, Chrome may sync that
+setting across your signed-in browsers. Leave it blank to hide **Open Tiltup**.
+Use a plain editor base address without personal details, sign-in information
+or a query string. **Open Tiltup** opens the configured address with
+`/editor#snip` appended. It does not send the video, filename or source page.
+When the download finishes, choose the saved file in the editor.
 
 What it is for, the rules it follows and its known limits:
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md). How it is built:
@@ -71,7 +81,9 @@ bar says the stream moved on.
 
 **Work on all sites** in the popup is optional. It adds a Clip button when you
 point at a video, reaches embedded players, and lets Momentsnip copy from sites
-that refuse the page's own requests. It asks Chrome for access to all sites.
+that refuse the page's own requests. Chrome asks for two things in one prompt:
+to read and change all your data on all websites, and to manage your downloads.
+Turn the switch off to give both back.
 
 To try the interface without installing anything: `npm run demo`, then open
 the address it prints (`/demo/` for whole flows, `/demo/ui.html` for every
@@ -81,9 +93,9 @@ state of the bar).
 
 | Command | Output | Use |
 |---|---|---|
-| `npm run build` | `dist/dev` | local use, no blocked sites |
-| `npm run build:store` | `dist/store` | the Web Store package, with the blocked-site list |
-| `npm run build:e2e` | `dist/e2e` | test build with a test hook; never ship |
+| `npm run build` | `dist/dev` | local use, no blocked sites, the Tiltup hand-off |
+| `npm run build:store` | `dist/store` | the Web Store package, with the blocked-site list and no Tiltup hand-off |
+| `npm run build:e2e` | `dist/e2e` | test build with a test hook and no hand-off; never ship |
 
 ## Checks
 

@@ -32,6 +32,21 @@ translators), copied CSS is minified like the bundles, and
 `static/icons/icon.svg` (the source of the PNG icons) is not shipped
 (`STATIC_SKIP` in `scripts/build-config.mjs`).
 
+Targets: `dev` (no blocked hosts, source maps, the Tiltup hand-off), `store`
+(the blocked-host list, minified, no hand-off) and `e2e` / `e2e-power` (a test
+hook, no hand-off, so the end-to-end suite runs what the store ships). The
+hand-off is the Tiltup address in the popup, Open Tiltup in the saved toast,
+`pc/open-handoff` and the synced `pc.settings`. It is built in only where
+`handoffFor(target)` is true, through the `__PC_HANDOFF__` define: code reads
+the define bare (`if (__PC_HANDOFF__)`, `__PC_HANDOFF__ && ...`) so esbuild
+drops the branch and the functions only it uses; read through an exported
+constant, the branch folds but those functions stay. Elsewhere the worker
+answers `pc/status` with the default settings and refuses `pc/open-handoff`.
+`dropHandoff` removes the popup markup and styles between `handoff` comment
+markers, and the shipped catalog leaves out `HANDOFF_MESSAGES`. Package
+validation fails a build whose code still reads a left-out message, and a
+store build whose messages or pages name Tiltup or a loopback address.
+
 Nothing is listed under `content_scripts` in the manifest and nothing is
 web-accessible. `boot.js` is registered at runtime with
 `chrome.scripting.registerContentScripts` when the user grants all-site access,
@@ -41,7 +56,17 @@ and unregistered when they revoke it.
 
 Required: `activeTab`, `scripting`, `storage`, `contextMenus`, `offscreen` (none
 of these shows an install warning). Optional, requested together by the popup's
-"Work on all sites" switch: host `<all_urls>`, `webRequest`, `downloads`.
+"Work on all sites" switch: host `<all_urls>`, `webRequest`, `downloads`. That
+one request shows Chrome's "Read and change all your data on all websites" and
+"Manage your downloads" (`webRequest` adds no line), so the popup's help names
+both; turning the switch off removes all three.
+
+The manifest's `homepage_url` is `https://momentsnip.com/`. The popup's Help,
+Privacy and Report a problem links are plain `target="_blank"` anchors (no
+permission needed) whose addresses come from `SITE_LINKS` in
+`src/shared/site.ts`, short `momentsnip.com/go/...` addresses the site
+redirects. Only the popup imports that file; package validation allows the
+`momentsnip.com` origin in `popup/popup.js` and nowhere else.
 
 ## Flows
 
@@ -328,6 +353,16 @@ boot.js: one passive pointerover listener; when the pointer rests on an eligible
          a click asks the sw to inject picker.js into that frame and activate on that video.
 ```
 
+While `picker.js` has anything open in a frame (a bar, the picker's pills, a
+notice, or one on its way), its `Symbol.for('momentsnip.picker')` guard is set
+and `boot.js` shows no hover pill in that frame (`onOver` in
+`src/content/boot.ts`). Removing a picker pill exposes the video under it, and
+without the guard the hover pill would come back over the video the bar was
+just opened on, or stay behind after Esc. The cost: on a page with several
+videos, the others get no hover pill until the bar closes; right-click → "Clip
+a section" still moves the bar to them. A narrower guard (no pill only on the
+video that owns the bar) is the follow-up.
+
 ## Module ownership (one owner per file while building)
 
 | Area | Files | Notes |
@@ -340,8 +375,8 @@ boot.js: one passive pointerover listener; when the pointer rests on an eligible
 | recorder | `src/record/recorder.ts` | |
 | content | `src/content/picker.ts`, `src/content/videos.ts`, `src/content/controller.ts`, `src/content/save.ts`, `src/content/boot.ts` | the state machine |
 | background | `src/background/sw.ts`, `src/background/registry.ts`, `src/background/power.ts`, `src/background/ext-clip.ts` | |
-| popup | `src/popup/popup.html`, `popup.css`, `popup.ts` | |
-| tooling | `scripts/size-budget.mjs`, `scripts/validate-package.mjs` (with `scripts/package-rules.mjs`: `validateBundles` runs the whole bundle scan and is unit tested on a fake dist; network calls only in the media bundles, documentation origins only in `content/engine.js`, no Mediabunny in `offscreen.js`, no other hard-coded remote origins, store build carries every blocked host), `scripts/demo-server.mjs`, `demo/`, `static/icons/`, `static/THIRD-PARTY-NOTICES.txt` | |
+| popup | `src/popup/popup.html`, `popup.css`, `popup.ts`, `src/shared/site.ts` (`SITE_LINKS`) | the Tiltup group only in builds with the hand-off |
+| tooling | `scripts/size-budget.mjs`, `scripts/validate-package.mjs` (with `scripts/package-rules.mjs`: `validateBundles` runs the whole bundle scan and is unit tested on a fake dist; network calls only in the media bundles, documentation origins only in `content/engine.js`, no Mediabunny in `offscreen.js`, the website's origin only in `popup/popup.js`, no other hard-coded remote origins, store build carries every blocked host, no code reads a message the build left out; `noticeProblems`: the notice names exactly the bundles with Mediabunny; `storeTextProblems`: no Tiltup or loopback address in store messages and pages), `scripts/make-icons.mjs` (PNG icons; the 128 px one is 96 × 96 artwork on a clear 128 × 128 canvas), `scripts/demo-server.mjs`, `demo/`, `static/icons/`, `static/THIRD-PARTY-NOTICES.txt` | |
 | tests | `tests/unit/*.test.ts` (owner of the module), `tests/fixtures/**`, `tests/e2e/**`, `playwright.config.ts` | |
 
 ## Rules for every module

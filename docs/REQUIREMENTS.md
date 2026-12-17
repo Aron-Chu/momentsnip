@@ -1,8 +1,8 @@
 # Momentsnip — requirements
 
-Name: **Momentsnip** (chosen 16 Dec 2026, replacing the working name PulseCut;
-a lawyer's trademark check is still to do. Every user-facing string comes from
-`_locales/en/messages.json`).
+Name: **Momentsnip** (chosen 16 Dec 2026; a lawyer's trademark check is still
+to do. Every user-facing string comes from `_locales/en/messages.json`).
+Website: https://momentsnip.com/ (the manifest's `homepage_url`).
 
 Status: v0.1 build spec, 8 Dec 2026.
 
@@ -19,15 +19,15 @@ then a trim in an editor. Momentsnip makes it **two clicks and one drag**:
 2. Drag across an animated timeline of the video's length. The video shows the
    frame under the handle while you drag.
 3. Click **Save clip**. Only the bytes for that range are downloaded, and an MP4
-   lands in Downloads, ready to drop into ReplayForge.
+   lands in Downloads, ready to use or to drop into an editor.
 
 It works like a download manager, but for a time range, with no helper app and
 nothing running on pages you are not clipping.
 
 ### Who it is for
 
-Streamers, editors and clippers who already use StreamPulse and ReplayForge and
-clip their own streams, VODs and footage they have the right to use.
+Streamers, editors and clippers who clip their own streams, VODs and footage
+they have the right to use.
 
 ### What success looks like
 
@@ -53,16 +53,19 @@ clip their own streams, VODs and footage they have the right to use.
   key tags), show "This video is protected and can't be clipped." No workaround,
   no hints, no recording fallback.
 - **R4 — Rights.** One quiet line, no modal: "Only clip video you have the right
-  to use." ReplayForge's own upload checkbox stays the place where rights are
-  attested.
+  to use."
 - **R5 — Least privilege.** Install asks for no site access. `activeTab` gives
   access to the tab the user invoked Momentsnip on. "Work on all sites" is an
-  optional, revocable grant made from the popup.
+  optional, revocable grant made from the popup. It asks for all sites and the
+  downloads permission in one Chrome prompt, so the popup names both of
+  Chrome's lines ("read and change all your data on all websites", "manage
+  your downloads") before and while it is on.
 - **R6 — Lightweight.** Nothing is injected anywhere until the user invokes
   Momentsnip (or turns on "Work on all sites", which adds one ≤ 3 KB gzipped
   listener script with no timers or polling). Budgets in §7.
 - **R7 — Private.** No analytics, no network calls except the media requests for
-  the clip itself, no remote code, no account.
+  the clip itself, no remote code, no account. The popup's Help, Privacy and
+  Report a problem links open the website in a new tab only when clicked.
 - **R8 — Store-safe build.** The `store` build refuses to run on hosts in
   `BLOCKED_HOSTS` (YouTube domains to start with) and says why. The `dev` build
   has an empty list. Which list ships is the owner's decision.
@@ -80,15 +83,17 @@ clip their own streams, VODs and footage they have the right to use.
 | F5 | Fast copy engine: HLS (TS and fMP4, AES-128, separate audio groups) and progressive MP4/MOV → MP4, no re-encode, frame-exact trim via edit list, progress and cancel. |
 | F6 | Recorder fallback: `captureStream()` + `MediaRecorder` → MP4 where the browser can record it (current Chrome), WebM otherwise; real time, restores the player's time, pause state, volume and rate afterwards. Video bitrate is set from the size: width × height × fps × 0.08, between 2.5 and 8 Mbit/s (fps from the track, 24–60, else 30); audio 128 kbit/s. |
 | F7 | DRM and blocked-host stops (R3, R8). |
-| F8 | Save: `clip-<page-title>-<in>-<out>.mp4` to Downloads; a toast with the file name and, if a ReplayForge address is set, "Open Make" (the address + `/editor`). The toast says "Saved" only when Chrome reports the download complete (an extension save); a save from the page says "Download started", because the page cannot see how the download ends. |
-| F9 | Popup: "Clip a video on this page" and when Momentsnip looks at the tab, the "Work on all sites" switch with the access it asks for or holds, Make (the ReplayForge address, behind "Set up Make", with where Open Make goes and Edit / Remove), the shortcut, the rights line. |
+| F8 | Save: `clip-<page-title>-<in>-<out>.mp4` to Downloads; a toast with the file name. The toast says "Saved" only when Chrome reports the download complete (an extension save); a save from the page says "Download started", because the page cannot see how the download ends. The developer build adds "Open Tiltup" (the editor address + `/editor#snip`) when a Tiltup address is set; the store build has no hand-off (§3, not in v0.1). |
+| F9 | Popup: "Clip a video on this page" and the line under it (off: when Momentsnip looks at the tab; on: "Or hover a video for its Clip button."), the "Work on all sites" switch with the access it asks for or holds, the shortcut, the rights and privacy lines, and the Help, Privacy and Report a problem links (`momentsnip.com/go/...`, defined once in `src/shared/site.ts`). The developer build adds Tiltup (the editor address, behind "Set up Tiltup", with where Open Tiltup goes and Edit / Remove). |
 | F10 | "Work on all sites" (optional permissions): Clip pill appears when hovering any video, embedded players in cross-origin iframes work, sources the page itself cannot read (no CORS) are copied from the extension, and detection uses real request data. |
 
 ### Not in v0.1
 
 - DASH fast copy (falls back to recording). MPD reader is the first follow-up.
-- Direct upload to ReplayForge (its CSRF check refuses extension origins;
-  hand-off is "save, then drop it in").
+- The Tiltup hand-off in the store build: Tiltup is not open yet, so only the
+  developer build has it.
+- Direct upload to Tiltup (the hand-off is "save, then choose the file").
+- A list of saved clips in the popup.
 - Live-edge clipping beyond the player's seekable window, re-encoding,
   cropping, captions, GIF export, Firefox/Edge packaging, mobile.
 
@@ -216,7 +221,11 @@ release, and everything outside the range dimmed. Details:
     bar on that video.
 12. Size budgets in §7 hold in the production build.
 13. Package validation: exact permission allowlist, no remote code, no source
-    maps, icons present.
+    maps, icons present at their sizes, the notice naming the bundle that
+    carries Mediabunny; in the store build no message or page that names
+    Tiltup or a loopback address, and no code reading a message the build left
+    out. A unit test checks that the 128 px icon is 96 × 96 artwork with 16 px
+    clear on every side.
 14. Manual: looks right over light, dark and busy video frames; reduced motion.
 
 ## 11. Known limits
@@ -242,6 +251,10 @@ release, and everything outside the range dimmed. Details:
   cannot be clicked.
 - DASH video is recorded, not copied.
 - The store build is turned off on the sites in the blocked-host list.
+- With Work on all sites on, a frame that has a bar (or the picker's pills or
+  a notice) open shows no hover Clip button on its other videos until that
+  closes. Right-click → "Clip a section" on another video still moves the bar
+  there, unless a save or recording is running.
 - CI (`.github/workflows/ci.yml`) runs `npm run check`, then `npm run e2e`,
   on every pull request, every push to `main` and every manual run. It stops
   first if the runner's ffmpeg major version is not the one the tests were

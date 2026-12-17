@@ -305,7 +305,7 @@
   },
   "actionOpenHandoff": {
     "message": "Open Tiltup",
-    "description": "Opens Tiltup, ReplayForge's editor (the configured address + /editor), in a new tab."
+    "description": "Opens Tiltup, the clip editor (the configured address + /editor), in a new tab. Developer build only."
   },
   "actionDismiss": {
     "message": "Dismiss",
@@ -453,7 +453,7 @@
   },
   "popupHandoffLabel": {
     "message": "Tiltup address",
-    "description": "Label for the ReplayForge URL field."
+    "description": "Label for the Tiltup address field. Developer build only."
   },
   "popupHandoffHint": {
     "message": "Use the base address without /editor. Chrome may sync it to your other devices.",
@@ -465,7 +465,7 @@
   },
   "popupHandoffSaved": {
     "message": "Address saved.",
-    "description": "The ReplayForge URL was saved."
+    "description": "The Tiltup address was saved."
   },
   "popupShortcut": {
     "message": "Shortcut: $KEYS$",
@@ -617,7 +617,7 @@
   },
   "popupHandoffInvalidHttp": {
     "message": "Enter an http or https address without sign-in details, a query or a fragment.",
-    "description": "The ReplayForge URL field holds something that is not an http or https address."
+    "description": "The Tiltup address field holds something that is not an http or https address."
   },
   "popupAllSitesOff": {
     "message": "Couldn't turn it off. Try again.",
@@ -625,7 +625,7 @@
   },
   "popupHandoffSaveFailed": {
     "message": "The address could not be saved. Try again.",
-    "description": "Writing the ReplayForge URL to Chrome storage failed."
+    "description": "Writing the Tiltup address to Chrome storage failed."
   },
   "modeDetailJoin": {
     "message": "$FORMAT$ · $QUALITY$",
@@ -665,7 +665,7 @@
   },
   "popupMakeTitle": {
     "message": "Tiltup",
-    "description": "Popup: heading of the optional hand-off to Tiltup, ReplayForge's editor. Product name; keep it."
+    "description": "Popup: heading of the optional hand-off to Tiltup, the clip editor (developer build only). Product name; keep it."
   },
   "popupMakeOff": {
     "message": "Open Tiltup after a download, then choose the saved file.",
@@ -703,6 +703,6 @@
   },
   "popupFinding": {
     "message": "Looking for videos…",
-    "description": "Momentsnip local clips and popup interface."
+    "description": "Popup, under the main button, while Momentsnip looks for videos on the tab."
   }
 }

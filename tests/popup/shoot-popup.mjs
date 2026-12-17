@@ -88,7 +88,7 @@ try {
   await shot('restricted', { url: 'chrome://settings/' });
   await shot('all-sites-on', { allSites: true });
   await shot('denied', { grant: false }, {}, (p) => p.click('#all'));
-  // Make's address sits behind "Set up Make" (and Edit once set).
+  // Tiltup's address sits behind "Set up Tiltup" (and Edit once set).
   await shot('make-form', {}, {}, (p) => p.click('#make-edit'));
   await shot('url-invalid', {}, {}, async (p) => {
     await p.click('#make-edit');
