@@ -1,9 +1,10 @@
 /**
  * Toolbar popup: "Clip a video on this page" and the sentence under it, the
- * "Work on all sites" switch, the shortcut and, only in builds with the editor
- * hand-off, Tiltup (the editor address, behind "Set up Tiltup").
+ * "Work on all sites" switch, the shortcut, the links to the website and, only in
+ * builds with the editor hand-off, Tiltup (the editor address, behind "Set up Tiltup").
  */
 import { SETTINGS_KEY, type WorkerReplies } from '../shared/contracts';
+import { SITE_LINKS } from '../shared/site';
 import { handoffEditorUrl, readSettings } from '../shared/settings';
 import { t } from '../shared/i18n';
 
@@ -220,6 +221,17 @@ async function showShortcut(): Promise<void> {
   setText('shortcut', keys ? t('popupShortcut', keys) : t('popupShortcutNone'));
 }
 
+// --- links to the website ----------------------------------------------------------
+
+/** Help, Privacy and Report a problem. Each opens in a new tab (target in popup.html), which needs no permission. */
+function showLinks(): void {
+  for (const [id, key] of [['help', 'popupLinkHelp'], ['privacy', 'popupLinkPrivacy'], ['report', 'popupLinkReport']] as const) {
+    const a = $<HTMLAnchorElement>(`go-${id}`);
+    a.href = SITE_LINKS[id];
+    a.textContent = t(key);
+  }
+}
+
 // --- start ------------------------------------------------------------------------
 
 function applyLocale(): void {
@@ -239,6 +251,7 @@ async function start(): Promise<void> {
   setText('all-label', t('popupAllSites'));
   setText('rights', t('rightsLine'));
   setText('privacy', t('privacyLine'));
+  showLinks();
 
   const [tabs, status] = await Promise.all([
     chrome.tabs.query({ active: true, currentWindow: true }).catch(() => [] as chrome.tabs.Tab[]),

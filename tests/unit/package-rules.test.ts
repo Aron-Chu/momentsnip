@@ -36,6 +36,17 @@ describe('R7 network guard', () => {
     expect(rules.networkProblems('content/engine.js', 'import("https://cdn.example/m.js")')).toHaveLength(2);
     expect(rules.networkProblems('popup/popup.html', '<a href="https://momentsnip.example/help">')).toHaveLength(1);
   });
+
+  it("allows the website's short addresses in the popup script only", () => {
+    const link = 'a.href="https://momentsnip.com/go/help"';
+    expect(rules.networkProblems('popup/popup.js', link)).toEqual([]);
+    expect(rules.networkProblems('popup/popup.html', '<a href="https://momentsnip.com/go/help">')).toHaveLength(1);
+    expect(rules.networkProblems('sw.js', link)).toHaveLength(1);
+    expect(rules.networkProblems('content/picker.js', link)).toHaveLength(1);
+    // Exact host: another site that ends in the name still fails.
+    expect(rules.networkProblems('popup/popup.js', 'u="https://go.momentsnip.com.example/x"')).toHaveLength(1);
+    expect(rules.networkProblems('popup/popup.js', 'u="https://evil-momentsnip.com/x"')).toHaveLength(1);
+  });
 });
 
 describe('blocked hosts in the store build', () => {

@@ -107,6 +107,18 @@
     "message": "Clips stay on this computer.",
     "description": "Privacy note in the popup."
   },
+  "popupLinkHelp": {
+    "message": "Help",
+    "description": "Popup footer link to the help page on the website. Opens in a new tab."
+  },
+  "popupLinkPrivacy": {
+    "message": "Privacy",
+    "description": "Popup footer link to the privacy policy on the website. Opens in a new tab."
+  },
+  "popupLinkReport": {
+    "message": "Report a problem",
+    "description": "Popup footer link to the website's page for reporting a problem. Opens in a new tab."
+  },
   "stopDrm": {
     "message": "This video is protected and can't be clipped.",
     "description": "Hard stop for DRM-protected video. No workaround is offered."

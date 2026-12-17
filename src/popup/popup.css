@@ -276,6 +276,23 @@ label[for="all"] {
   padding: 0 4px 2px;
 }
 
+/* Help, Privacy, Report a problem: quiet links in the footer's grey; 4 px above and below makes each target 24 px tall. */
+.pp-go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+.pp-go a {
+  padding: 4px 0;
+  color: inherit;
+  text-underline-offset: 2px;
+}
+
+.pp-go a:hover {
+  color: var(--pp-text);
+}
+
 :focus {
   outline: none;
 }

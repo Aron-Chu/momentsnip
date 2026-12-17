@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SETTINGS_KEY } from '../../src/shared/contracts';
+import { SITE_LINKS } from '../../src/shared/site';
 import { t } from '../../src/shared/i18n';
 
 import { handoffEditorUrl } from '../../src/shared/settings';
@@ -95,6 +96,43 @@ describe('popup html', () => {
     expect(HTML).not.toMatch(/<script>|<script(?![^>]*\bsrc=)[^>]*>|<style|\sstyle=|\son[a-z]+=/i);
     expect(HTML).toContain('href="popup.css"');
     expect(HTML).toContain('src="popup.js"');
+  });
+
+  it('names no web address itself: the links take theirs from SITE_LINKS', () => {
+    expect(HTML).not.toMatch(/https?:\/\//);
+  });
+});
+
+describe('links to the website', () => {
+  it('Help, Privacy and Report a problem open the short addresses in a new tab, after the Clip button', async () => {
+    await open();
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('.pp-foot a')];
+    expect(links.map((a) => [a.textContent, a.href])).toEqual([
+      [t('popupLinkHelp'), SITE_LINKS.help],
+      [t('popupLinkPrivacy'), SITE_LINKS.privacy],
+      [t('popupLinkReport'), SITE_LINKS.report],
+    ]);
+    expect(links.map((a) => a.textContent)).toEqual(['Help', 'Privacy', 'Report a problem']);
+    for (const a of links) {
+      expect(a.target).toBe('_blank');
+      expect(a.rel).toBe('noreferrer');
+    }
+    // Keyboard focus reaches the Clip button first, whatever the build adds below it.
+    const focusable = [...document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')].filter(
+      (el) => !el.closest('[hidden]') && el.getAttribute('tabindex') !== '-1',
+    );
+    expect(focusable[0]).toBe($('clip'));
+    expect(focusable.slice(-3)).toEqual(links);
+  });
+
+  it('are the redirects on momentsnip.com, the address Chrome shows as the homepage', () => {
+    const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../../manifest.base.json'), 'utf8'));
+    expect(manifest.homepage_url).toBe('https://momentsnip.com/');
+    expect(SITE_LINKS).toEqual({
+      help: 'https://momentsnip.com/go/help',
+      privacy: 'https://momentsnip.com/go/privacy',
+      report: 'https://momentsnip.com/go/report',
+    });
   });
 });
 

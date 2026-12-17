@@ -26,6 +26,10 @@ const SINKS = [
 export const DOC_ORIGINS = ['aomediacodec.github.io', 'www.w3.org', 'www.webmproject.org'];
 const DOC_ORIGIN_BUNDLES = ['content/engine.js'];
 
+/** The website's short addresses (SITE_LINKS in src/shared/site.ts), allowed only in the popup script that links to them. Never requested. */
+export const SITE_ORIGINS = ['momentsnip.com'];
+const SITE_ORIGIN_BUNDLES = ['popup/popup.js'];
+
 const REMOTE_ORIGIN = /\b(?:https?|wss?):\/\/([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g;
 
 /** Problems with network sinks and remote origins in one bundle (`name` relative to the package root). */
@@ -41,6 +45,7 @@ export function networkProblems(name, text) {
   for (const m of text.matchAll(REMOTE_ORIGIN)) {
     const host = m[1].toLowerCase();
     if (DOC_ORIGIN_BUNDLES.includes(name) && DOC_ORIGINS.includes(host)) continue;
+    if (SITE_ORIGIN_BUNDLES.includes(name) && SITE_ORIGINS.includes(host)) continue;
     out.push(`${name}: hard-coded remote origin ${JSON.stringify(m[0])} (R7)`);
   }
   return out;
