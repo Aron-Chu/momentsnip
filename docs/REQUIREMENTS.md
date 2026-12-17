@@ -140,9 +140,7 @@ continue or cancel) · network error (retry) · DRM stop · blocked host stop ·
 recording (progress, do not touch the player) · recording interrupted (tab
 hidden, source changed, ad started) · live stream moved on past the section
 (check the range, save again) · live quality that could not be checked (try
-again) · selection longer than Make accepts while the hand-off is set ("Make
-accepts videos up to 60 seconds and 100 MB"; a hint, never a block: the clip
-still saves, and Make keeps its own rules).
+again).
 
 Every sentence is short, says what happened, and names the next step.
 

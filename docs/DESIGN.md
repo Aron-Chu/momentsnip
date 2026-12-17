@@ -203,10 +203,6 @@ saved. The brand name is not shown in the bar; the mark is.
   after a definitive copy refusal on a capture-safe player) is the one lime
   action; Save turns quiet beside it until the notice is gone. Recording only
   starts from that explicit choice, and focus stays where it was.
-- **Make hint:** with the hand-off set and a selection longer than Make
-  accepts, the rights line says "Make accepts videos up to 60 seconds and
-  100 MB. This clip still saves to Downloads." (info). It is a hint, not a
-  check: Save still works, and Make keeps its own rules.
 - **Stops** (DRM, blocked host, no video, too small, needs all sites) are a
   compact message, not the bar: one row of mark, sentence and Close, at most
   480 px wide. No timeline, no Save, no Record. DRM and blocked dock below the
@@ -223,11 +219,10 @@ saved. The brand name is not shown in the bar; the mark is.
   is cut with an ellipsis and its full name is in the title; under 480 px the
   sentence flows over several lines. With the Make hand-off set it ends "Open
   Make, then drop the file in." (after a started download: "When it finishes,
-  open Make and drop the file in."; for a clip longer than Make accepts: "It is
-  longer than the 60 seconds Make accepts.") with the Open Make action, a quiet
-  bordered button. A toast without actions clears after 6 s (not while hovered
-  or focused); a toast with an action stays until the next state change, range
-  edit or close.
+  open Make and drop the file in.") with the Open Make action, a quiet
+  bordered button. The sentence is the same for every clip length. A toast
+  without actions clears after 6 s (not while hovered or focused); a toast
+  with an action stays until the next state change, range edit or close.
 
 ## 5. Motion
 
