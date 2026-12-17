@@ -132,7 +132,7 @@ export function forcedPalette(text: string, gray: string, hi: string, canvas: st
     forced: true,
     lit: hi,
     dim: text,
-    hatch: gray,
+    hatch: text,
     wash: 'transparent',
     edge: hi,
     mark: text,
@@ -364,7 +364,10 @@ export function createTimeline(
     if (t < v.end) spans.push([t, v.end]);
     c.save();
     c.strokeStyle = pal.hatch;
-    c.lineWidth = 1.4;
+    // Forced colours: thin, sparse lines in the text colour, so "not loaded" differs from the Highlight
+    // selection by pattern and lightness, not only by hue (in some themes GrayText and Highlight are both bright).
+    const step = pal.forced ? 12 : 6;
+    c.lineWidth = pal.forced ? 1 : 1.4;
     for (const [s, e] of spans) {
       const x0 = xOf(m, s);
       const x1 = xOf(m, e);
@@ -375,7 +378,7 @@ export function createTimeline(
       c.clip();
       c.beginPath();
       const h = G.base - G.fieldTop;
-      for (let x = Math.floor(x0 / 6) * 6 - h; x < x1; x += 6) {
+      for (let x = Math.floor(x0 / step) * step - h; x < x1; x += step) {
         c.moveTo(x, G.base);
         c.lineTo(x + h, G.fieldTop);
       }

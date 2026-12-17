@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   LADDER,
@@ -223,6 +225,18 @@ describe('timeline palette', () => {
       expect(h, c).toBeGreaterThanOrEqual(0);
       expect(h, c).toBeLessThanOrEqual(60);
     }
+  });
+
+  it('forced colours: "not loaded" is a sparse hatch in the text colour, never a second Highlight-like colour', async () => {
+    const { forcedPalette } = await import('../../src/ui/timeline');
+    const p = forcedPalette('CanvasText', 'GrayText', 'Highlight', 'Canvas');
+    // In some contrast themes GrayText and Highlight are both bright (green and cyan): hue alone would tell them apart.
+    expect(p.hatch).toBe('CanvasText');
+    expect([p.lit, p.sel, p.edge]).toEqual(['Highlight', 'Highlight', 'Highlight']);
+    // Thinner and twice as far apart as the normal hatch, so it reads as texture, not as a filled band.
+    const src = readFileSync(join(import.meta.dirname, '../../src/ui/timeline.ts'), 'utf8');
+    expect(src).toContain('const step = pal.forced ? 12 : 6;');
+    expect(src).toContain('c.lineWidth = pal.forced ? 1 : 1.4;');
   });
 
   it('every meaningful mark is 3:1 and the labels 4.5:1 on the ground, even over a white frame', async () => {
