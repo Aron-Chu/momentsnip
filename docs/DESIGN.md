@@ -72,13 +72,20 @@ The `--sc-*` set lives on `.L` inside the shadow root (`src/ui/styles.ts`):
   `tests/unit/styles.test.ts` and the palette tests in `view.test.ts` check
   this, keep the popup's dark tokens equal to the bar's, and fail on any
   violet colour in the UI sources.
-- The Momentsnip mark is `static/icons/icon.svg` without its tile: two brackets
-  around a segment on a rail, drawn in `currentColor` (the rail at .4), so it
-  takes the colour of the surface it sits on (`--sc-text-2` in the bar,
-  `#fafafa` on the pill, `--pp-text` in the popup). The toolbar icon is the
-  same mark in `#fafafa` on a near-black `#111113` tile with a faint light
-  edge, so it reads on light and dark toolbars; `scripts/make-icons.mjs`
-  renders the PNGs from it. Do **not** use the StreamPulse Peak mark.
+- The Momentsnip mark is the mascot of `static/icons/icon.svg` without its
+  tile, redrawn at 16 px with the toolbar icon's two clear eyes
+  (`src/ui/icons.ts`, one `currentColor` path). In the bar and on the Clip pill
+  it is the toolbar icon's orange `#ff895e`, so the toolbar button, the pill and
+  the bar read as one product: 5.48:1 on the bar's glass over a white frame,
+  8.08:1 on the solid bar, 6.88:1 on the pill (`tests/unit/styles.test.ts`).
+  Orange is only the mark; lime stays the colour of the selected range, Save
+  and the popup's primary. The popup shows the icon itself (`icon-48.png`).
+- The toolbar icon is the mascot in `#241c21` on an orange `#ff895e` rounded
+  tile. `scripts/make-icons.mjs` renders the PNGs: 16 px from
+  `scripts/icon-16.svg`, 32 and 48 px filling their canvas, and the 128 px
+  store icon as 96 × 96 artwork centred on a clear 128 × 128 canvas (16 px on
+  every side, as the Chrome Web Store asks). Do **not** use the StreamPulse
+  Peak mark.
 
 ## 3. Where the bar sits
 

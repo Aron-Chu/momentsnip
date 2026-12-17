@@ -160,6 +160,21 @@ describe('popup cascade', () => {
   });
 });
 
+describe('the mark', () => {
+  it('is the toolbar icon orange in the bar and on the Clip pill, 3:1 or more on their glass over a white frame', () => {
+    expect(read('static/icons/icon.svg')).toContain('fill="#FF895E"');
+    expect(styles).toMatch(/\.brand\{[^}]*color:#ff895e\}/);
+    expect(read('src/ui/pill.ts')).toContain('.mk{display:block;color:#ff895e}');
+    const orange = hex('#ff895e');
+    expect(ratio(orange, groundOverWhite)).toBeGreaterThanOrEqual(3);
+    expect(ratio(orange, solid)).toBeGreaterThanOrEqual(3);
+    expect(ratio(orange, over(GLASS, 0.92, [255, 255, 255]))).toBeGreaterThanOrEqual(3);
+    // Lime stays the selection and Save colour; orange is only the mark.
+    expect(sc.accent).toBe('#e8ff5a');
+    expect(styles.match(/#ff895e/g)).toHaveLength(1);
+  });
+});
+
 describe('no violet', () => {
   const FILES = [
     'src/ui/styles.ts',

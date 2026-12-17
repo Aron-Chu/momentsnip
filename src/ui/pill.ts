@@ -145,7 +145,7 @@ const CSS =
   'color:#fafafa;font:600 13px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;cursor:pointer;pointer-events:auto;' +
   'box-shadow:0 8px 24px rgb(0 0 0/.45);animation:f 180ms cubic-bezier(.2,0,0,1) both;transition:background-color 140ms,border-color 140ms,scale 100ms}' +
   '.p:hover{background:rgb(39 39 42/.94);border-color:rgb(255 255 255/.24)}.p:active{scale:.97}' +
-  '.p:focus-visible{outline:2px solid rgb(255 255 255/.9);outline-offset:2px;box-shadow:0 0 0 5px rgb(0 0 0/.55)}.mk{display:block}' +
+  '.p:focus-visible{outline:2px solid rgb(255 255 255/.9);outline-offset:2px;box-shadow:0 0 0 5px rgb(0 0 0/.55)}.mk{display:block;color:#ff895e}' +
   '@keyframes f{from{opacity:0}}' +
   '@media (pointer:coarse){.p{height:44px;padding:0 16px 0 12px}}' +
   `@media (prefers-reduced-transparency:reduce){.p{${GLASS_SOLID}}}` +
