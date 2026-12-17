@@ -247,15 +247,21 @@ describe('Work on all sites', () => {
   });
 
   it('off, explains what it adds and what Chrome will ask; on, the access it holds and how to remove it', async () => {
-    await open();
+    const { chrome } = await open();
     expect($('all-hint').textContent).toBe(t('popupAllSitesAdds'));
-    expect($('all-hint').textContent).toMatch(/read and change data on all websites/);
+    // One prompt asks for all sites and downloads together, so the hint names both of Chrome's lines.
+    expect($('all-hint').textContent).toMatch(/read and change all your data on all websites and to manage your downloads/);
     $('all').click();
+    expect(chrome.permissions.request).toHaveBeenCalledWith(
+      expect.objectContaining({ origins: ['<all_urls>'], permissions: expect.arrayContaining(['downloads']) }),
+    );
     await flush();
     await flush();
     expect($('all-hint').textContent).toBe(t('popupAllSitesOn'));
-    expect($('all-hint').textContent).toMatch(/until you turn this off/);
+    expect($('all-hint').textContent).toMatch(/all your data on all websites and manage your downloads until you turn this off/);
     expect($('status').textContent).toBe(t('popupStatusAllSites'));
+    // The access is said once, under the switch, not again under the button.
+    expect($('status').textContent).not.toMatch(/data|site|download/i);
     $('all').click();
     await flush();
     await flush();

@@ -612,8 +612,8 @@
     "description": "Recorder: shown when a real-time recording cannot start or stops early."
   },
   "popupAllSitesAdds": {
-    "message": "Adds a Clip button to videos and helps with embedded players. Chrome asks to read and change data on all websites.",
-    "description": "Help text under the Work on all sites switch while it is off: what it adds, and the access Chrome will ask for."
+    "message": "Adds a Clip button to videos and helps with embedded players. Chrome will ask to read and change all your data on all websites and to manage your downloads.",
+    "description": "Help text under the Work on all sites switch while it is off: what it adds, and both things Chrome's prompt will ask for (it asks for all-sites access and downloads together). Keep Chrome's own wording for the two."
   },
   "popupHandoffInvalidHttp": {
     "message": "Enter an http or https address without sign-in details, a query or a fragment.",
@@ -656,12 +656,12 @@
     "description": "Popup, under the main button, while Work on all sites is off: when Momentsnip reads the current tab."
   },
   "popupStatusAllSites": {
-    "message": "Work on all sites is on, so Momentsnip runs on every site you open, not only when you click.",
-    "description": "Popup, under the main button, while Work on all sites is on."
+    "message": "Or hover a video for its Clip button.",
+    "description": "Popup, under the main button (Clip a video on this page), while Work on all sites is on. The access it holds is said once, under the switch."
   },
   "popupAllSitesOn": {
-    "message": "Hover a video for its Clip button. Momentsnip can read and change data on all websites until you turn this off.",
-    "description": "Help text under the Work on all sites switch while it is on: the access it holds, and how to remove it."
+    "message": "Momentsnip can read and change all your data on all websites and manage your downloads until you turn this off.",
+    "description": "Help text under the Work on all sites switch while it is on: the access it holds (the same two things Chrome asked for), and how to remove it."
   },
   "popupMakeTitle": {
     "message": "Tiltup",
