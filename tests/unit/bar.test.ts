@@ -341,7 +341,7 @@ describe('bar fixes (review wave)', () => {
   it('a saved toast with an action stays; one without hides after 6 s, not while hovered (#34)', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { bar, $ } = open();
-    bar.update({ state: { kind: 'saved', filename: 'a.mp4', actions: [{ id: 'open-handoff', label: 'Open Make' }] } });
+    bar.update({ state: { kind: 'saved', filename: 'a.mp4', actions: [{ id: 'open-handoff', label: 'Open Tiltup' }] } });
     vi.advanceTimersByTime(30_000);
     expect($('.toast').hidden).toBe(false);
     bar.update({ state: { kind: 'saving', fraction: 0 } });
@@ -495,17 +495,17 @@ describe('bar fixes (review wave)', () => {
     expect($('.toast b').title).toBe('clip.mp4');
   });
 
-  it('with a hand-off address, the toast says to drop the file into the editor (#57)', () => {
+  it('with a hand-off address, the toast says to choose the file in the editor (#57)', () => {
     const { bar, $ } = open();
     const handoff = [{ id: 'open-handoff' as const, label: t('actionOpenHandoff') }];
     bar.update({ state: { kind: 'saved', filename: 'clip.mp4', actions: handoff, confirmed: true } });
     expect($('.toast .tt').textContent).toBe(t('toastSavedHandoff', 'clip.mp4'));
-    expect($('.toast .tt').textContent).toMatch(/drop the file in/);
+    expect($('.toast .tt').textContent).toMatch(/choose the file/);
     bar.update({ state: { kind: 'saved', filename: 'clip2.mp4', actions: [], confirmed: true } });
     expect($('.toast .tt').textContent).toBe(t('toastSaved', 'clip2.mp4'));
     bar.update({ state: { kind: 'saved', filename: 'clip3.mp4', actions: handoff } });
     expect($('.toast .tt').textContent).toBe(t('toastStartedHandoff', 'clip3.mp4'));
-    expect($('.toast .tt').textContent).toMatch(/drop the file in/);
+    expect($('.toast .tt').textContent).toMatch(/choose the file/);
   });
 
   it('the toast and the announcement say saved only when Chrome reported the download complete', () => {

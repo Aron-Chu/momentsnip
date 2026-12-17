@@ -431,9 +431,9 @@ describe('handlers', () => {
     state.sync['pc.settings'] = { handoffUrl: 'javascript:alert(1)' };
     expect(await send({ type: 'pc/open-handoff' }, page)).toEqual({ ok: false });
     expect(chrome.tabs.create).not.toHaveBeenCalled();
-    state.sync['pc.settings'] = { handoffUrl: 'https://rf.test/app/' };
+    state.sync['pc.settings'] = { handoffUrl: 'https://rf.test/app/?ignore=yes#irrelevant' };
     expect(await send({ type: 'pc/open-handoff' }, page)).toEqual({ ok: true });
-    expect(chrome.tabs.create).toHaveBeenCalledWith({ url: 'https://rf.test/app/editor', openerTabId: 5 });
+    expect(chrome.tabs.create).toHaveBeenCalledWith({ url: 'https://rf.test/app/editor#snip', openerTabId: 5 });
   });
 
   it('power-changed re-syncs and reports the grant', async () => {

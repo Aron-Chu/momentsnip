@@ -4,7 +4,7 @@
     "description": "Extension name shown in Chrome and the Web Store. Max 75 characters."
   },
   "extDescription": {
-    "message": "Save only the part of a web video you choose. Set a start and end, and that section goes to Downloads.",
+    "message": "Clip a web video on your device. Choose a start and end, then save the clip in Chrome.",
     "description": "Extension description in Chrome and the Web Store. Max 132 characters."
   },
   "actionTitle": {
@@ -242,8 +242,8 @@
     }
   },
   "toastSavedHandoff": {
-    "message": "Saved $FILE$ to Downloads. Open Make, then drop the file in.",
-    "description": "Shown after Chrome reports the clip saved when a ReplayForge address is set, next to the Open Make button. Make does not pick the file up by itself.",
+    "message": "Saved $FILE$. Open Tiltup, then choose the file.",
+    "description": "Shown after Chrome reports the clip saved when a Tiltup address is set, next to the Open Tiltup button. Tiltup does not pick the file up by itself.",
     "placeholders": {
       "file": {
         "content": "$1",
@@ -266,8 +266,8 @@
     }
   },
   "toastStartedHandoff": {
-    "message": "Download started: $FILE$. When it finishes, open Make and drop the file in.",
-    "description": "As toastStarted, when a ReplayForge address is set, next to the Open Make button. Make does not pick the file up by itself.",
+    "message": "Download started for $FILE$. When it finishes, choose the file in Tiltup.",
+    "description": "As toastStarted, when a Tiltup address is set, next to the Open Tiltup button. Tiltup does not pick the file up by itself.",
     "placeholders": {
       "file": {
         "content": "$1",
@@ -292,8 +292,8 @@
     "description": "Continue when the server has no range support."
   },
   "actionOpenHandoff": {
-    "message": "Open Make",
-    "description": "Opens Make, ReplayForge's editor (the configured address + /editor), in a new tab."
+    "message": "Open Tiltup",
+    "description": "Opens Tiltup, ReplayForge's editor (the configured address + /editor), in a new tab."
   },
   "actionDismiss": {
     "message": "Dismiss",
@@ -440,16 +440,16 @@
     "description": "The permission request was declined."
   },
   "popupHandoffLabel": {
-    "message": "ReplayForge address",
+    "message": "Tiltup address",
     "description": "Label for the ReplayForge URL field."
   },
   "popupHandoffHint": {
-    "message": "The base address, without /editor: Momentsnip adds it. Leave it empty to remove the Open Make button.",
-    "description": "Help text for the ReplayForge address field."
+    "message": "Use the base address without /editor. Chrome may sync it to your other devices.",
+    "description": "Help text for the Tiltup address field."
   },
   "popupHandoffPlaceholder": {
-    "message": "For example http://localhost:8096",
-    "description": "Placeholder (example, not a saved value) in the empty ReplayForge address field."
+    "message": "For example http://127.0.0.1:8096",
+    "description": "Placeholder (example, not a saved value) in the empty Tiltup address field."
   },
   "popupHandoffSaved": {
     "message": "Address saved.",
@@ -600,11 +600,11 @@
     "description": "Recorder: shown when a real-time recording cannot start or stops early."
   },
   "popupAllSitesAdds": {
-    "message": "Shows a Clip button on videos, and works in embedded players and on sites that block copying. Chrome asks you to let Momentsnip read and change data on all websites.",
+    "message": "Adds a Clip button to videos and helps with embedded players. Chrome asks to read and change data on all websites.",
     "description": "Help text under the Work on all sites switch while it is off: what it adds, and the access Chrome will ask for."
   },
   "popupHandoffInvalidHttp": {
-    "message": "Enter a full address that starts with http:// or https://, or leave it empty.",
+    "message": "Enter an http or https address without sign-in details, a query or a fragment.",
     "description": "The ReplayForge URL field holds something that is not an http or https address."
   },
   "popupAllSitesOff": {
@@ -652,16 +652,16 @@
     "description": "Help text under the Work on all sites switch while it is on: the access it holds, and how to remove it."
   },
   "popupMakeTitle": {
-    "message": "Make",
-    "description": "Popup: heading of the optional hand-off to Make, ReplayForge's editor. Product name; keep it."
+    "message": "Tiltup",
+    "description": "Popup: heading of the optional hand-off to Tiltup, ReplayForge's editor. Product name; keep it."
   },
   "popupMakeOff": {
-    "message": "Add an Open Make button after each save. Make is ReplayForge's clip editor.",
-    "description": "Popup, Make group, while no ReplayForge address is set."
+    "message": "Open Tiltup after a download, then choose the saved file.",
+    "description": "Popup, Tiltup group, while no Tiltup address is set."
   },
   "popupMakeOn": {
-    "message": "Open Make goes to $URL$",
-    "description": "Popup, Make group: where the Open Make button goes (the saved address + /editor).",
+    "message": "Open Tiltup goes to $URL$",
+    "description": "Popup, Tiltup group: where the Open Tiltup button goes (the saved address + /editor).",
     "placeholders": {
       "url": {
         "content": "$1",
@@ -670,24 +670,24 @@
     }
   },
   "popupMakeSetUp": {
-    "message": "Set up Make",
-    "description": "Popup: opens the ReplayForge address field when none is set."
+    "message": "Set up Tiltup",
+    "description": "Popup: opens the Tiltup address field when none is set."
   },
   "popupMakeEdit": {
     "message": "Edit",
-    "description": "Popup: opens the ReplayForge address field to change the saved address."
+    "description": "Popup: opens the Tiltup address field to change the saved address."
   },
   "popupMakeDone": {
     "message": "Done",
-    "description": "Popup: closes the ReplayForge address field."
+    "description": "Popup: closes the Tiltup address field."
   },
   "popupMakeRemove": {
     "message": "Remove",
-    "description": "Popup: clears the saved ReplayForge address, which removes the Open Make button."
+    "description": "Popup: clears the saved Tiltup address, which removes the Open Tiltup button."
   },
   "popupMakeRemoved": {
-    "message": "Open Make button removed.",
-    "description": "Popup: the ReplayForge address was cleared."
+    "message": "Open Tiltup button removed.",
+    "description": "Popup: the Tiltup address was cleared."
   },
   "popupFinding": {
     "message": "Looking for videos…",

@@ -5,8 +5,8 @@
 <h1 align="center">Momentsnip</h1>
 
 <p align="center">
-  <strong>Save only the part of a web video you pick.</strong><br>
-  A Chrome extension. Choose a start and an end under the video; only that section is downloaded.
+  <strong>Make a clip from a web video.</strong><br>
+  Choose a start and end under the video, then save the clip in Chrome.
 </p>
 
 <p align="center">
@@ -23,12 +23,16 @@
 
 ![The Momentsnip bar under a video on a test page: a 30-second section from 0:30 to 1:00 is selected, with Fast copy, MP4, 360p and a Save clip button](docs/readme/bar-under-video.png)
 
-Momentsnip has no server of its own and uploads nothing: it requests the video's
-media from the site that serves it, and the browser saves the clip on this
-computer. Its one setting, the optional ReplayForge address (set up under Make
-in the popup), is kept in Chrome's synced storage, so with Chrome sync on it
-reaches your other signed-in browsers; the Open Make button opens that address
-plus `/editor`.
+Momentsnip requests media from the site serving the video and saves clips on
+your computer. It has no server of its own. If you set a **Tiltup address**
+in the popup, Chrome may sync that setting across your signed-in browsers.
+Leave it blank to hide **Open Tiltup**. Use a plain editor base address
+without personal details, sign-in information or a query string.
+
+**Open Tiltup** opens the configured address with `/editor#snip` appended.
+It does not send the video, filename or source page. When the download
+finishes, choose the saved file in the editor. You can also open the
+editor separately and drop the file there.
 
 What it is for, the rules it follows and its known limits:
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md). How it is built:
@@ -47,13 +51,17 @@ npm run build        # writes dist/dev
 2. Open a page with a video. Click the Momentsnip button in the toolbar and
    choose **Clip a video on this page**, or press `Alt+Shift+C`, or right-click
    the video and choose **Clip a section**.
-3. Drag the two handles (or use the arrow keys), then **Save clip**. The file
-   lands in Downloads.
+3. Drag the two handles or use the arrow keys, then choose **Save clip**.
+   Check Chrome’s downloads for the finished file.
 
-The chip next to Save says what you will get: "Fast copy" fetches just that
-section from the site without re-encoding; "Real-time recording" plays the
-section and records it, when the site gives nothing to copy. Protected (DRM)
-video is never clipped.
+**Fast copy** uses the original encoded video. The file can contain frames
+before the start or just after the end so that the selected frames decode
+correctly. Players that honor MP4 edit lists hide these extra frames.
+Other players may show them. **If surrounding footage is private, do not
+share a fast copy.** Export a newly encoded clip and verify it before sharing.
+
+**Real-time recording** plays and records the selection when the site
+offers nothing to copy. Momentsnip stops on protected video.
 
 When a server can't send just a section, Momentsnip asks before it downloads the
 whole file, however small the file is, and keeps nothing of the answer it

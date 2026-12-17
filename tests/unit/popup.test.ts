@@ -5,6 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SETTINGS_KEY } from '../../src/shared/contracts';
 import { t } from '../../src/shared/i18n';
 
+import { handoffEditorUrl } from '../../src/shared/settings';
+
+it('builds a clean editor address from a previously synced base', () => {
+  expect(handoffEditorUrl('https://user:pass@site.test/base/?q=1#old')).toBe('https://site.test/base/editor#snip');
+});
+
 const HTML = readFileSync(join(import.meta.dirname, '../../src/popup/popup.html'), 'utf8');
 
 interface Opts {
@@ -251,9 +257,9 @@ describe('Make', () => {
     expect($('make-edit').textContent).toBe(t('popupMakeSetUp'));
   });
 
-  it('with an address: shows where Open Make goes, with Edit and Remove', async () => {
+  it('with an address: shows where Open Tiltup goes, with Edit and Remove', async () => {
     await open({ handoffUrl: 'http://localhost:8096/' });
-    expect($('make-dest').textContent).toBe(t('popupMakeOn', 'http://localhost:8096/editor'));
+    expect($('make-dest').textContent).toBe(t('popupMakeOn', 'http://localhost:8096/editor#snip'));
     expect($('make-edit').textContent).toBe(t('popupMakeEdit'));
     expect($('make-clear').hidden).toBe(false);
     expect($('make-clear').textContent).toBe(t('popupMakeRemove'));
@@ -273,7 +279,7 @@ describe('Make', () => {
     expect(document.activeElement).toBe($('make-edit'));
   });
 
-  it('a saved address updates where Open Make goes; a wrong one keeps the field open', async () => {
+  it('a saved address updates where Open Tiltup goes; a wrong one keeps the field open', async () => {
     await open();
     $('make-edit').click();
     const input = $('url') as HTMLInputElement;
@@ -287,7 +293,7 @@ describe('Make', () => {
     input.dispatchEvent(new Event('change'));
     await flush();
     await flush();
-    expect($('make-dest').textContent).toBe(t('popupMakeOn', 'https://rf.example.test/base/editor'));
+    expect($('make-dest').textContent).toBe(t('popupMakeOn', 'https://rf.example.test/base/editor#snip'));
     $('make-edit').click();
     expect($('make-form').hidden).toBe(true);
     expect($('make-edit').textContent).toBe(t('popupMakeEdit'));
@@ -326,7 +332,7 @@ describe('ReplayForge address', () => {
     expect(($('url') as HTMLInputElement).value).toBe('');
   });
 
-  it.each(['localhost:8096', 'ftp://x.test', 'javascript:alert(1)', 'not a url'])('rejects %s', async (v) => {
+  it.each(['https://user@example.test', 'https://example.test/?q=1', 'https://example.test/#demo', 'localhost:8096', 'ftp://x.test', 'javascript:alert(1)', 'not a url'])('rejects %s', async (v) => {
     const { chrome } = await open();
     await type(v);
     expect($('url-msg').textContent).toBe(t('popupHandoffInvalidHttp'));

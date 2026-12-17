@@ -1,7 +1,7 @@
 /**
  * Toolbar popup: "Clip a video on this page" and the sentence under it, the
- * "Work on all sites" switch, Make (the ReplayForge address, behind "Set up
- * Make") and the shortcut.
+ * "Work on all sites" switch, Tiltup (the editor address, behind "Set up
+ * Tiltup") and the shortcut.
  */
 import { SETTINGS_KEY, type WorkerReplies } from '../shared/contracts';
 import { handoffEditorUrl, readSettings } from '../shared/settings';
@@ -39,6 +39,7 @@ function parseHandoff(raw: string): string | null {
   if (v.length > 4096) return null;
   try {
     const u = new URL(v);
+    if (u.username || u.password || u.search || u.hash) return null;
     return u.protocol === 'http:' || u.protocol === 'https:' ? v : null;
   } catch {
     return null;
@@ -121,7 +122,7 @@ function wireSwitch(): void {
   });
 }
 
-// --- Make (the ReplayForge address) ------------------------------------------------
+// --- Tiltup (the editor address) ------------------------------------------------
 
 function wireUrl(initial: string): void {
   const input = $<HTMLInputElement>('url');
@@ -132,7 +133,7 @@ function wireUrl(initial: string): void {
   /** The address storage last confirmed. */
   let saved = initial;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  /** Where Open Make goes, and which of Set up / Edit / Done and Remove apply. */
+  /** Where Open Tiltup goes, and which of Set up / Edit / Done and Remove apply. */
   const show = (): void => {
     const url = handoffEditorUrl(saved);
     setText('make-dest', url ? t('popupMakeOn', url) : t('popupMakeOff'));
