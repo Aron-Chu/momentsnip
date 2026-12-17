@@ -185,11 +185,16 @@ Runtime dependencies: Mediabunny only (MPL-2.0, unmodified, notice shipped).
 
 ## 9. Look and feel
 
-Neutral glass with one accent (owner decision, 9 Dec 2026): a dark neutral
-glass ground with no hue in its greys, borders or focus rings, and one lime
+Stub (owner decisions, 9 and 17 Dec 2026): a warm ink ground (`#241c21`, the
+toolbar icon's ink) with barely coloured warm greys, paper text, and one lime
 accent `#e8ff5a` (ink `#0b0d00` on it) used only for Save and the selection.
-No violet. Amber, red and green carry meaning only (recording, error, saved).
-The system font stack and the StreamPulse extension's motion curves stay. The range selector carries over the feel
+Save is a lime ticket stub with notched ends; dotted perforations mark off
+sections. Orange `#ff895e` is the mascot mark and, in the menu, the band behind
+the name, which holds an ink Clip stub and ends in a torn edge; the menu has no
+lime. No violet. Amber, red and green carry meaning only (recording, error,
+saved). The bar and the pill use system fonts only and read on bright and
+dark pages, over video and in forced colours. The StreamPulse extension's
+motion curves stay. The range selector carries over the feel
 of the BrainChat combined graph: a needle that follows the pointer, edges that
 follow the drag 1:1, a soft settle on release, handles that appear after
 release, and everything outside the range dimmed. Details:

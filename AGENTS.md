@@ -13,7 +13,7 @@ https://momentsnip.com/.
 |------|----------|
 | What it must do, and its limits | [docs/REQUIREMENTS.md](./docs/REQUIREMENTS.md) |
 | How it works | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) |
-| Look and feel (neutral glass, one lime accent, the orange mark, no violet) | [docs/DESIGN.md](./docs/DESIGN.md) |
+| Look and feel (Stub: warm ink, a lime Save stub, dotted perforations, the orange mark and menu band, no violet) | [docs/DESIGN.md](./docs/DESIGN.md) |
 | Measured speeds | [docs/BENCHMARKS.md](./docs/BENCHMARKS.md) |
 | Trying it as a user | [README.md](./README.md) |
 
