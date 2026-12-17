@@ -140,7 +140,7 @@ export function chromeDeps(): ControllerDeps {
     },
     extClip,
     openHandoff() {
-      void send({ type: 'pc/open-handoff' });
+      if (__PC_HANDOFF__) void send({ type: 'pc/open-handoff' });
     },
     recorder: createRecorder(),
     saveBlob: (blob, filename) => saveBlob(blob, filename),

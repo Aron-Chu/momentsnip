@@ -740,7 +740,7 @@ ${t(record ? 'modeRecordHint' : 'modeFastHint', formatDuration(m.range.end - m.r
   function showToast({ filename, actions, confirmed }: Extract<BarState, { kind: 'saved' }>): void {
     const marker = '\u0001';
     // With the hand-off, say what to do with the file: the editor does not pick it up by itself.
-    const handoff = actions.some((a) => a.id === 'open-handoff');
+    const handoff = __PC_HANDOFF__ && actions.some((a) => a.id === 'open-handoff');
     // "Saved" only when Chrome reported the download complete; a page-side save only knows the browser took it.
     const key = confirmed
       ? handoff ? 'toastSavedHandoff' : 'toastSaved'

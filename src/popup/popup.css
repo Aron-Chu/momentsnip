@@ -54,11 +54,6 @@
   box-sizing: border-box;
 }
 
-/* The Make form and Remove are shown and hidden with the attribute; a display rule must not undo it. */
-[hidden] {
-  display: none !important;
-}
-
 html,
 body {
   margin: 0;
@@ -76,10 +71,6 @@ p,
 h1,
 h2 {
   margin: 0;
-}
-
-h2 {
-  font: inherit;
 }
 
 .pp {
@@ -125,11 +116,6 @@ h2 {
   background: var(--pp-card);
   border: 1px solid var(--pp-line);
   border-radius: 12px;
-}
-
-.pp-group + .pp-group {
-  padding-top: 12px;
-  border-top: 1px solid var(--pp-line);
 }
 
 .pp-status {
@@ -194,33 +180,6 @@ h2 {
   font-weight: 600;
 }
 
-/* Set up Make / Edit / Done and Remove: quiet bordered buttons, so they read as controls, not text. */
-.pp-links {
-  display: flex;
-  flex: none;
-  gap: 6px;
-}
-
-.pp-link {
-  min-width: 24px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--pp-line-strong);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--pp-text);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color var(--pp-ui) var(--pp-ease-standard);
-}
-
-.pp-link:hover {
-  background: var(--pp-well);
-}
-
 .pp-hint,
 .pp-quiet,
 .pp-foot {
@@ -281,12 +240,6 @@ label[for="all"] {
   .pp-primary {
     height: 48px;
   }
-
-  .pp-input,
-  .pp-link {
-    min-width: 44px;
-    height: 44px;
-  }
 }
 
 .pp-knob {
@@ -313,30 +266,6 @@ label[for="all"] {
   translate: -14px 0;
 }
 
-.pp-input {
-  width: 100%;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--pp-field-edge);
-  border-radius: 9px;
-  background: var(--pp-well);
-  color: var(--pp-text);
-  font: inherit;
-  transition: border-color var(--pp-ui) var(--pp-ease-standard);
-}
-
-.pp-input::placeholder {
-  color: var(--pp-text-3);
-}
-
-.pp-input:hover {
-  border-color: var(--pp-text-3);
-}
-
-.pp-input[aria-invalid="true"] {
-  border-color: var(--pp-bad);
-}
-
 .pp-quiet {
   padding: 2px 4px 0;
 }
@@ -356,11 +285,6 @@ label[for="all"] {
   outline-offset: 2px;
 }
 
-.pp-input:focus-visible {
-  outline-offset: 1px;
-  border-color: transparent;
-}
-
 /* Reduced motion: nothing travels or scales; colour and border fades stay (they are not motion). */
 @media (prefers-reduced-motion: reduce) {
   .pp-knob {
@@ -378,13 +302,8 @@ label[for="all"] {
 
 @media (forced-colors: active) {
   .pp-card,
-  .pp-primary,
-  .pp-input {
+  .pp-primary {
     border-color: CanvasText;
-  }
-
-  .pp-link {
-    border-color: ButtonText;
   }
 
   .pp-primary[aria-disabled="true"] {
@@ -415,3 +334,94 @@ label[for="all"] {
     outline-color: Highlight;
   }
 }
+
+/* handoff */
+/* The editor hand-off group: only builds with the hand-off keep this block (dropHandoff in scripts/build-config.mjs). */
+/* The Make form and Remove are shown and hidden with the attribute; a display rule must not undo it. */
+[hidden] {
+  display: none !important;
+}
+
+h2 {
+  font: inherit;
+}
+
+.pp-group + .pp-group {
+  padding-top: 12px;
+  border-top: 1px solid var(--pp-line);
+}
+
+/* Set up Make / Edit / Done and Remove: quiet bordered buttons, so they read as controls, not text. */
+.pp-links {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.pp-link {
+  min-width: 24px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--pp-line-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--pp-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--pp-ui) var(--pp-ease-standard);
+}
+
+.pp-link:hover {
+  background: var(--pp-well);
+}
+
+@media (pointer: coarse) {
+  .pp-input,
+  .pp-link {
+    min-width: 44px;
+    height: 44px;
+  }
+}
+
+.pp-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--pp-field-edge);
+  border-radius: 9px;
+  background: var(--pp-well);
+  color: var(--pp-text);
+  font: inherit;
+  transition: border-color var(--pp-ui) var(--pp-ease-standard);
+}
+
+.pp-input::placeholder {
+  color: var(--pp-text-3);
+}
+
+.pp-input:hover {
+  border-color: var(--pp-text-3);
+}
+
+.pp-input[aria-invalid="true"] {
+  border-color: var(--pp-bad);
+}
+
+.pp-input:focus-visible {
+  outline-offset: 1px;
+  border-color: transparent;
+}
+
+@media (forced-colors: active) {
+  .pp-input {
+    border-color: CanvasText;
+  }
+
+  .pp-link {
+    border-color: ButtonText;
+  }
+}
+/* /handoff */

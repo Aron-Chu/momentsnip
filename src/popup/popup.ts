@@ -1,7 +1,7 @@
 /**
  * Toolbar popup: "Clip a video on this page" and the sentence under it, the
- * "Work on all sites" switch, Tiltup (the editor address, behind "Set up
- * Tiltup") and the shortcut.
+ * "Work on all sites" switch, the shortcut and, only in builds with the editor
+ * hand-off, Tiltup (the editor address, behind "Set up Tiltup").
  */
 import { SETTINGS_KEY, type WorkerReplies } from '../shared/contracts';
 import { handoffEditorUrl, readSettings } from '../shared/settings';
@@ -122,13 +122,19 @@ function wireSwitch(): void {
   });
 }
 
-// --- Tiltup (the editor address) ------------------------------------------------
+// --- Tiltup (the editor address), only in builds with the hand-off ----------------
 
 function wireUrl(initial: string): void {
+  setText('make-title', t('popupMakeTitle'));
+  setText('make-clear', t('popupMakeRemove'));
+  setText('url-label', t('popupHandoffLabel'));
+  setText('url-hint', t('popupHandoffHint'));
   const input = $<HTMLInputElement>('url');
   const form = $('make-form');
   const edit = $<HTMLButtonElement>('make-edit');
   const clear = $<HTMLButtonElement>('make-clear');
+  // Reads as an example, not a saved value (an empty field means no hand-off button).
+  input.placeholder = t('popupHandoffPlaceholder');
   input.value = initial;
   /** The address storage last confirmed. */
   let saved = initial;
@@ -231,12 +237,6 @@ async function start(): Promise<void> {
   setText('title', t('popupTitle'));
   setText('clip', t('popupClipButton'));
   setText('all-label', t('popupAllSites'));
-  setText('make-title', t('popupMakeTitle'));
-  setText('make-clear', t('popupMakeRemove'));
-  setText('url-label', t('popupHandoffLabel'));
-  setText('url-hint', t('popupHandoffHint'));
-  // Reads as an example, not a saved value (an empty field means no hand-off button).
-  (document.getElementById('url') as HTMLInputElement).placeholder = t('popupHandoffPlaceholder');
   setText('rights', t('rightsLine'));
   setText('privacy', t('privacyLine'));
 
@@ -251,7 +251,7 @@ async function start(): Promise<void> {
   wireClip(tab?.id);
   reflectSwitch(status?.allSites ?? false);
   wireSwitch();
-  wireUrl(status ? status.settings.handoffUrl : (await readSettings()).handoffUrl);
+  if (__PC_HANDOFF__) wireUrl(status ? status.settings.handoffUrl : (await readSettings()).handoffUrl);
   await showShortcut();
   document.body.dataset.ready = '';
 }

@@ -83,12 +83,14 @@ const NOTE_CODE = [
  * Every check over the built JS and HTML text. `files` maps names relative to the package root
  * (e.g. "sw.js", "content/picker.js") to their text. `e2e`: the e2e builds' Playwright hooks are
  * allowed. `storeHosts`: the store BLOCKED_HOSTS every host-checking bundle must carry (null: not a
- * store build). Returns failures and review notes.
+ * store build). `dropped`: message keys the build left out of its catalog, which no bundle may still
+ * read. Returns failures and review notes.
  */
-export function validateBundles(files, { e2e = false, storeHosts = null } = {}) {
+export function validateBundles(files, { e2e = false, storeHosts = null, dropped = [] } = {}) {
   const problems = [];
   const notes = [];
   for (const [name, text] of Object.entries(files)) {
+    for (const key of dropped) if (text.includes(`"${key}"`)) problems.push(`${name}: reads message "${key}", which this build leaves out`);
     if (/[#@]\s*sourceMappingURL=/.test(text)) problems.push(`${name}: sourceMappingURL comment`);
     for (const [label, re] of FORBIDDEN_CODE) {
       for (const m of text.matchAll(re)) {
@@ -132,4 +134,19 @@ export function validateBundles(files, { e2e = false, storeHosts = null } = {}) 
     }
   }
   return { problems, notes };
+}
+
+/** Text a store user can read must not name the unreleased editor hand-off or a loopback address. */
+const NOT_STORE_TEXT = /tiltup|localhost|127\.0\.0\.1/i;
+
+/** Problems in the store build's catalog (`catalog`: the shipped messages.json) and pages (name -> text). */
+export function storeTextProblems(catalog, pages) {
+  const out = [];
+  for (const [key, v] of Object.entries(catalog)) {
+    if (NOT_STORE_TEXT.test(v?.message ?? '')) out.push(`messages.json "${key}" names the editor hand-off or a loopback address`);
+  }
+  for (const [name, text] of Object.entries(pages)) {
+    if (NOT_STORE_TEXT.test(text)) out.push(`${name} names the editor hand-off or a loopback address`);
+  }
+  return out;
 }

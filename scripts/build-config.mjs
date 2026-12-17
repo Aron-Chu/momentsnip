@@ -11,6 +11,24 @@ export function blockedHostsFor(target) {
   return target === 'store' ? STORE_BLOCKED_HOSTS : target.startsWith('e2e') ? ['blocked.localhost'] : [];
 }
 
+/**
+ * The editor hand-off (Tiltup): the popup's address group, Open Tiltup after a save and their
+ * messages. Only the dev build has it until Tiltup is open; the e2e builds test what the store ships.
+ */
+export function handoffFor(target) {
+  return target === 'dev';
+}
+/** Messages only the hand-off reads: left out of the shipped catalog of a build without it. */
+export const HANDOFF_MESSAGES = [
+  'toastSavedHandoff', 'toastStartedHandoff', 'actionOpenHandoff',
+  'popupMakeTitle', 'popupMakeOff', 'popupMakeOn', 'popupMakeSetUp', 'popupMakeEdit', 'popupMakeDone', 'popupMakeRemove', 'popupMakeRemoved',
+  'popupHandoffLabel', 'popupHandoffHint', 'popupHandoffPlaceholder', 'popupHandoffSaved', 'popupHandoffInvalidHttp', 'popupHandoffSaveFailed',
+];
+/** popup.html or popup.css without the hand-off: drops what sits between `handoff` and `/handoff` comments. */
+export function dropHandoff(text) {
+  return text.replace(/[ \t]*(?:<!-- handoff -->[\s\S]*?<!-- \/handoff -->|\/\* handoff \*\/[\s\S]*?\/\* \/handoff \*\/)\r?\n?/g, '');
+}
+
 /** entry -> output file (relative to dist/<target>), format */
 export const ENTRIES = [
   ['src/background/sw.ts', 'sw.js', 'esm'],
@@ -53,5 +71,6 @@ export function defineFor(target) {
     __PC_TARGET__: JSON.stringify(target),
     __PC_BLOCKED_HOSTS__: JSON.stringify(blockedHostsFor(target)),
     __PC_E2E__: JSON.stringify(target.startsWith('e2e')),
+    __PC_HANDOFF__: JSON.stringify(handoffFor(target)),
   };
 }

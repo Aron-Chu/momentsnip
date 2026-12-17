@@ -14,6 +14,13 @@
 declare const __PC_TARGET__: 'dev' | 'store' | 'e2e' | 'e2e-power';
 declare const __PC_BLOCKED_HOSTS__: string[];
 declare const __PC_E2E__: boolean;
+declare global {
+  /**
+   * The editor hand-off (Tiltup) is in this build: `handoffFor` in scripts/build-config.mjs. Read it
+   * bare, never through an exported constant, so esbuild drops the hand-off code from builds without it.
+   */
+  const __PC_HANDOFF__: boolean;
+}
 
 export const BUILD_TARGET: 'dev' | 'store' | 'e2e' | 'e2e-power' =
   typeof __PC_TARGET__ === 'undefined' ? 'dev' : __PC_TARGET__;

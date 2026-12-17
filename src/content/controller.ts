@@ -336,8 +336,10 @@ export function openController(video: HTMLVideoElement, deps: ControllerDeps): C
     ]);
     if (gen !== detectGen || closed || stopped) return;
     allSites = status.allSites;
-    settings = status.settings;
-    set({ handoff: !!settings.handoffUrl });
+    if (__PC_HANDOFF__) {
+      settings = status.settings;
+      set({ handoff: !!settings.handoffUrl });
+    }
     let cands = findSources(video, sourceDeps(registry));
     const best = cands[0];
     // An extension-less currentSrc (no registry entry in the default install): ask the server what it is.
@@ -671,7 +673,7 @@ export function openController(video: HTMLVideoElement, deps: ControllerDeps): C
     try {
       const { filename, confirmed } = await run;
       if (gen !== saveGen || stopped || closed) return;
-      const actions = settings.handoffUrl ? [action('open-handoff', 'actionOpenHandoff')] : [];
+      const actions = __PC_HANDOFF__ && settings.handoffUrl ? [action('open-handoff', 'actionOpenHandoff')] : [];
       setState(confirmed ? { kind: 'saved', filename, actions, confirmed } : { kind: 'saved', filename, actions });
     } catch (e) {
       if (gen !== saveGen || stopped || closed) return;

@@ -4,8 +4,8 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STORE_BLOCKED_HOSTS } from './build-config.mjs';
-import { validateBundles } from './package-rules.mjs';
+import { HANDOFF_MESSAGES, STORE_BLOCKED_HOSTS, handoffFor } from './build-config.mjs';
+import { storeTextProblems, validateBundles } from './package-rules.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const opt = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=').slice(1).join('=');
@@ -56,6 +56,9 @@ if (!existsSync(join(dist, 'manifest.json'))) {
 }
 const files = await walk(dist);
 const manifest = JSON.parse(await readFile(join(dist, 'manifest.json'), 'utf8'));
+// Only the store build is named without its target.
+const store = !/\(/.test(String(manifest.name));
+let catalog = null;
 
 // Manifest shape and permissions
 if (manifest.manifest_version !== 3) fail('manifest_version must be 3');
@@ -93,7 +96,6 @@ const used = collectMsgKeys(manifest);
 if (!existsSync(catalogPath)) {
   fail(`_locales/${locale}/messages.json is missing (owned by the shared-helpers engineer); cannot check ${used.size} __MSG_ key(s)`);
 } else {
-  let catalog = null;
   try {
     catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
   } catch (e) {
@@ -120,9 +122,14 @@ const bundles = {};
 for (const file of files.filter((f) => /\.(m?js|html)$/.test(f))) bundles[rel(file)] = await readFile(file, 'utf8');
 const scan = validateBundles(bundles, {
   e2e: /^Momentsnip \(e2e/.test(String(manifest.name)),
-  storeHosts: /\(/.test(String(manifest.name)) ? null : STORE_BLOCKED_HOSTS,
+  storeHosts: store ? STORE_BLOCKED_HOSTS : null,
+  dropped: handoffFor(target) ? [] : HANDOFF_MESSAGES,
 });
 problems.push(...scan.problems);
+if (store) {
+  const pages = Object.fromEntries(Object.entries(bundles).filter(([name]) => name.endsWith('.html')));
+  problems.push(...storeTextProblems(catalog ?? {}, pages));
+}
 notes.push(...scan.notes);
 
 console.log(`validate-package: ${dist} (${files.length} files)`);

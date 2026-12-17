@@ -5,6 +5,7 @@
  */
 import {
   BUILD_TARGET,
+  DEFAULT_SETTINGS,
   isHttpUrl,
   type ContentReplies,
   type ToContent,
@@ -37,7 +38,6 @@ export function parseMessage(msg: unknown): Incoming | null {
     case 'pc/registry-get':
     case 'pc/status':
     case 'pc/power-changed':
-    case 'pc/open-handoff':
     case 'pc/picked':
       return { type: m.type };
     case 'pc/activate-tab':
@@ -45,7 +45,8 @@ export function parseMessage(msg: unknown): Incoming | null {
     case 'pc/activate-frame':
       return isHttpUrl(m.srcUrl) ? { type: m.type, srcUrl: m.srcUrl } : { type: m.type };
     default:
-      return null;
+      // Only a build with the editor hand-off knows this one.
+      return __PC_HANDOFF__ && m.type === 'pc/open-handoff' ? { type: 'pc/open-handoff' } : null;
   }
 }
 
@@ -229,6 +230,20 @@ async function activeTabId(): Promise<number | undefined> {
 
 // --- messages ----------------------------------------------------------------------
 
+/** Opens the saved editor address in a new tab. Only builds with the hand-off have it. */
+async function openHandoff(sender: chrome.runtime.MessageSender): Promise<Reply<'pc/open-handoff'>> {
+  const url = handoffEditorUrl((await readSettings()).handoffUrl);
+  if (!url) return { ok: false };
+  try {
+    const props: chrome.tabs.CreateProperties = { url };
+    if (sender.tab?.id !== undefined) props.openerTabId = sender.tab.id;
+    await chrome.tabs.create(props);
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
+}
+
 async function handle(msg: Incoming, sender: chrome.runtime.MessageSender): Promise<Reply<ToWorker['type']>> {
   switch (msg.type) {
     case 'pc/activate-frame': {
@@ -263,23 +278,14 @@ async function handle(msg: Incoming, sender: chrome.runtime.MessageSender): Prom
       }
       return {
         allSites: await isAllSites(),
-        settings: await readSettings(),
+        // The hand-off address is the only setting: a build without the hand-off neither reads nor stores it.
+        settings: __PC_HANDOFF__ ? await readSettings() : { ...DEFAULT_SETTINGS },
         target: BUILD_TARGET,
       } satisfies Reply<'pc/status'>;
     case 'pc/power-changed':
       return { allSites: await syncPower() } satisfies Reply<'pc/power-changed'>;
-    case 'pc/open-handoff': {
-      const url = handoffEditorUrl((await readSettings()).handoffUrl);
-      if (!url) return { ok: false } satisfies Reply<'pc/open-handoff'>;
-      try {
-        const props: chrome.tabs.CreateProperties = { url };
-        if (sender.tab?.id !== undefined) props.openerTabId = sender.tab.id;
-        await chrome.tabs.create(props);
-        return { ok: true } satisfies Reply<'pc/open-handoff'>;
-      } catch {
-        return { ok: false } satisfies Reply<'pc/open-handoff'>;
-      }
-    }
+    case 'pc/open-handoff':
+      return __PC_HANDOFF__ ? openHandoff(sender) : ({ ok: false } satisfies Reply<'pc/open-handoff'>);
     case 'pc/activate-tab':
       return (await activate(msg.tabId)) satisfies Reply<'pc/activate-tab'>;
     case 'pc/picked': {

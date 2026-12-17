@@ -448,7 +448,7 @@
     "description": "Help text for the Tiltup address field."
   },
   "popupHandoffPlaceholder": {
-    "message": "For example http://127.0.0.1:8096",
+    "message": "For example http://localhost:8096",
     "description": "Placeholder (example, not a saved value) in the empty Tiltup address field."
   },
   "popupHandoffSaved": {

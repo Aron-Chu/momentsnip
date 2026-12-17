@@ -27,6 +27,7 @@ if (entries.length) {
       __PC_TARGET__: JSON.stringify('dev'),
       __PC_BLOCKED_HOSTS__: JSON.stringify(['blocked.localhost']),
       __PC_E2E__: 'false',
+      __PC_HANDOFF__: 'true',
     },
   });
 }

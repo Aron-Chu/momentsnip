@@ -21,7 +21,7 @@ await build({
   format: 'iife',
   target: 'chrome120',
   logLevel: 'warning',
-  define: { __PC_TARGET__: '"dev"', __PC_BLOCKED_HOSTS__: '[]', __PC_E2E__: 'false' },
+  define: { __PC_TARGET__: '"dev"', __PC_BLOCKED_HOSTS__: '[]', __PC_E2E__: 'false', __PC_HANDOFF__: 'true' },
 });
 await copyFile(join(root, 'src/popup/popup.html'), join(tmp, 'popup.html'));
 await copyFile(join(root, 'src/popup/popup.css'), join(tmp, 'popup.css'));
