@@ -41,6 +41,10 @@
       }
     }
   },
+  "waitingHint": {
+    "message": "Looking for videos. Press Esc to cancel.",
+    "description": "No video is ready while the page is still loading."
+  },
   "pickingHint": {
     "message": "Choose the video to clip. Press Esc to cancel.",
     "description": "Shown while several videos are outlined for picking."
@@ -684,5 +688,9 @@
   "popupMakeRemoved": {
     "message": "Open Make button removed.",
     "description": "Popup: the ReplayForge address was cleared."
+  },
+  "popupFinding": {
+    "message": "Looking for videos…",
+    "description": "Momentsnip local clips and popup interface."
   }
 }

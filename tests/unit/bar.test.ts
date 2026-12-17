@@ -90,6 +90,17 @@ describe('createClipBar', () => {
     expect(customElements.get('momentsnip-bar')).toBeUndefined();
   });
 
+  it('distinguishes an exact cut from the 5 ms tail after keyboard nudges', () => {
+    const { $, root, bar } = open({ range: { start: 2, end: 8.005 } });
+    const end = root.querySelectorAll('[role=slider]')[1]!;
+    expect(end.getAttribute('aria-valuenow')).toBe('8.005');
+    expect(end.getAttribute('aria-valuetext')).toBe('8.005 seconds');
+    expect($('.out bdi').textContent).toBe('0:08.005');
+    bar.update({ range: { start: 2, end: 8 } });
+    expect(end.getAttribute('aria-valuetext')).toBe('8 seconds');
+    expect($('.out bdi').textContent).toBe('0:08.0');
+  });
+
   it('renders the range on two sliders, start first', () => {
     const { $, root } = open();
     const [s, e] = [...root.querySelectorAll('[role=slider]')];

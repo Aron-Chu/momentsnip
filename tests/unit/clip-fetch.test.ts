@@ -280,6 +280,19 @@ describe('a server that ignores Range', () => {
     }
   });
 
+  it('only hints at the first post-cut whole segment on a complete VOD timeline', () => {
+    const base = 'https://cdn.test/v/index.m3u8';
+    const parts = ['#EXTM3U', '#EXTINF:6,', 'a.m4s', '#EXTINF:6,', 'b.m4s', '#EXTINF:6,', 'c.m4s'];
+    const ended = parts.concat('#EXT-X-ENDLIST').join('\n');
+    const next = (playlist: string, end: number) => noteSegments(playlist, base, new Map(), end);
+    expect(next(ended, 5.5)).toBe('https://cdn.test/v/b.m4s');
+    expect(next(ended, 6)).toBe('https://cdn.test/v/b.m4s');
+    expect(next(ended, 6.1)).toBe('https://cdn.test/v/c.m4s');
+    expect(next(ended, 18)).toBeUndefined();
+    expect(next(parts.join('\n'), 6)).toBeUndefined();
+    expect(next(ended.replace('c.m4s', '#EXT-X-BYTERANGE:400@0\nc.m4s'), 7)).toBeUndefined();
+  });
+
   it('noteSegments tells whole segments from byte ranges, and ignores the variants of a master', () => {
     const out = new Map<string, boolean>();
     const media = [

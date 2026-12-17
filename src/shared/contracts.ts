@@ -432,6 +432,8 @@ export type ToContent =
    * a frame behaves as 'open' (one eligible video opens the bar, more show pills).
    */
   | { type: 'pc/count' }
+  /** Wait once in the first loading document. The reply is false when picking ends early. */
+  | { type: 'pc/settle' }
   /**
    * Top frame only: no frame found an eligible video. The picker chooses the
    * sentence ('needs-all-sites' when the page has iframes and all-sites is off).
@@ -449,7 +451,8 @@ export interface ContentReplies {
    * then only focuses that bar (plain `pc/activate` to that frame) and shows
    * no pills anywhere: a second activation never leads to a second bar.
    */
-  'pc/count': { videos: number; tooSmall: number; open?: boolean };
+  'pc/count': { videos: number; tooSmall: number; open?: boolean; loading?: boolean };
+  'pc/settle': { ok: boolean };
   'pc/notice': { ok: true };
   'pc/ping': { ok: true };
   'pc/cancel-picking': { ok: true };

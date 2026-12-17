@@ -29,14 +29,15 @@ const HINT_DELAY_MS = 100;
 const PAGE_ESC = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),dialog,[role=dialog],[role=alertdialog]';
 
 const HINT_CSS =
-  ':host{all:initial}.w{display:flex;justify-content:center}' +
-  '.h{all:initial;box-sizing:border-box;max-width:min(420px,calc(100vw - 32px));padding:8px 14px;border-radius:999px;pointer-events:none;' +
+  ':host{all:initial}.h{all:initial;display:block;margin:auto;width:fit-content;box-sizing:border-box;max-width:420px;padding:8px 14px;border-radius:999px;pointer-events:none;' +
   `${GLASS};color:#fafafa;` +
-  'font:500 13px/1.35 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:0 8px 24px rgb(0 0 0/.45)}' +
+  'font:500 13px/1.35 system-ui,sans-serif;box-shadow:0 8px 24px rgb(0 0 0/.45)}' +
   `@media (prefers-reduced-transparency:reduce){.h{${GLASS_SOLID}}}` +
   '@media (forced-colors:active){.h{border-color:ButtonText;background:Canvas;color:CanvasText}}';
 
-/** Ends picking here; `restoreFocus` is false when the user acted in another frame. */
+/** Completes the current load reply on either readiness or cancellation. */
+let finishWait: (() => void) | undefined;
+/** Ends picking here; restoreFocus is false when the user acted in another frame. */
 let cancelPicking: ((restoreFocus?: boolean) => void) | null = null;
 let extDeps: ControllerDeps | null = null;
 /** One set of deps per frame, so the engine is injected once. */
@@ -69,16 +70,16 @@ function open(video: HTMLVideoElement, deps: ControllerDeps): void {
 }
 
 /** One short sentence at the bottom of the viewport while picking, also read by screen readers. */
-function showHint(win: Window): () => void {
-  const host = mountHost('momentsnip-hint', HINT_CSS, '<div class="w"><div class="h" role="status" aria-live="polite"></div></div>', {
-    left: '0',
-    right: '0',
+function showHint(win: Window, waiting: boolean): () => void {
+  const host = mountHost('momentsnip-hint', HINT_CSS, '<div class="h" role="status"></div>', {
+    left: '16px',
+    right: '16px',
     top: 'auto',
     bottom: '24px',
   });
   const timer = win.setTimeout(() => {
-    host.root.querySelector('.h')!.textContent = t('pickingHint');
-  }, HINT_DELAY_MS);
+    host.root.querySelector('.h')!.textContent = t(waiting ? 'waitingHint' : 'pickingHint');
+  }, waiting ? 0 : HINT_DELAY_MS);
   return () => {
     win.clearTimeout(timer);
     host.remove();
@@ -87,7 +88,7 @@ function showHint(win: Window): () => void {
 
 /** Tells the worker picking ended here (a pill, Esc or a click elsewhere), so it ends it in the tab's other frames. */
 function notifyPickingEnded(): void {
-  if (typeof chrome === 'undefined' || !chrome.runtime?.id) return;
+  if (!globalThis.chrome?.runtime?.id) return;
   const msg: ToWorker = { type: 'pc/picked' };
   void (chrome.runtime.sendMessage(msg) as Promise<unknown>).catch(() => undefined);
 }
@@ -113,28 +114,29 @@ function startPicking(
   const pills: Pill[] = [];
   const cleanups: (() => void)[] = [];
   // Where the user was: focus goes back there when picking ends, so the bar's Close can return it too.
-  const before = doc.activeElement instanceof HTMLElement && doc.activeElement !== doc.body ? doc.activeElement : null;
+  const before = doc.activeElement;
   const cancel = (restoreFocus = true): void => {
     if (cancelPicking !== cancel) return;
     cancelPicking = null;
-    for (const off of cleanups.splice(0)) off();
-    const active = doc.activeElement;
-    const onPill = !!active && pills.some((p) => p.el === active || p.el.contains(active));
+    finishWait?.();
+    for (const off of cleanups) off();
+    const onPill = pills.some((p) => p.el.contains(doc.activeElement));
     for (const p of pills) p.destroy();
-    if (restoreFocus && before?.isConnected && (onPill || !doc.activeElement || doc.activeElement === doc.body)) {
+    if (restoreFocus && before instanceof HTMLElement && before !== doc.body && before.isConnected &&
+        (onPill || !doc.activeElement || doc.activeElement === doc.body)) {
       before.focus({ preventScroll: true });
     }
     releaseWhenIdle();
   };
   /** Ends picking here and, for pills from a tab-wide activation, in the other frames too. */
   const end = (): void => {
+    if (cancelPicking !== cancel) return;
     cancel();
     if (acrossFrames) notifyPickingEnded();
   };
   cancelPicking = cancel;
 
-  const first = numbering?.first ?? 1;
-  const total = numbering?.total ?? videos.length;
+  const { first = 1, total = videos.length } = numbering ?? {};
   videos.forEach((video, i) => {
     const pill = createPill({
       label: t('pillClip'),
@@ -142,13 +144,15 @@ function startPicking(
       ariaLabel: t('pillClipAriaIndex', [String(first + i), String(total)]),
       onClick: () => {
         end();
-        open(video, deps);
+        if (video.isConnected) open(video, deps);
       },
     });
     pills.push(pill);
-    cleanups.push(trackRect(video, (rect) => pill.place(rect)));
+    // End a stale numbered set if SPA navigation replaced one of its videos.
+    // Let the registration return its teardown before ending the picker.
+    cleanups.push(trackRect(video, (rect) => video.isConnected ? pill.place(rect) : queueMicrotask(end)));
   });
-  cleanups.push(showHint(win));
+  if (videos.length || win === win.top) cleanups.push(showHint(win, !videos.length));
 
   const onKey = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape') return;
@@ -163,12 +167,14 @@ function startPicking(
     if (!pills.some((p) => path.includes(p.el))) end();
   };
   // Esc is consumed only while the picker is active (DESIGN §6).
-  win.addEventListener('keydown', onKey, true);
-  doc.addEventListener('pointerdown', onPointer, { capture: true, passive: true });
-  cleanups.push(() => {
-    win.removeEventListener('keydown', onKey, true);
-    doc.removeEventListener('pointerdown', onPointer, { capture: true });
-  });
+  const ac = new AbortController();
+  const options = { capture: true, signal: ac.signal };
+  // A disappearing choice invalidates the numbering. An unfinished frame
+  // without a choice may still be replaced by a player before load.
+  if (videos.length) win.addEventListener('pagehide', end, options);
+  win.addEventListener('keydown', onKey, options);
+  doc.addEventListener('pointerdown', onPointer, { ...options, passive: true });
+  cleanups.push(() => ac.abort());
   // The pills sit at the end of the document: bring keyboard and screen-reader users to them. Across frames
   // only the frame with pill 1 takes focus, so frames do not race for it.
   if (first === 1) pills[0]?.focus();
@@ -220,7 +226,7 @@ export function activatePicker(
   if (match || (eligible.length === 1 && mode !== 'pills')) {
     cancelPicking?.();
     open((match ?? eligible[0])!, deps);
-  } else if (eligible.length > 0) {
+  } else if (eligible.length > 0 || mode === 'pills') {
     const across = mode === 'pills';
     // Numbers across the tab only when they fit this frame's pills; otherwise number locally.
     const fits = across && numbering && numbering.first >= 1 && numbering.first + choices.length - 1 <= numbering.total;
@@ -234,13 +240,11 @@ function hasUnreachableVideoFrame(doc: Document): boolean {
   for (const f of doc.querySelectorAll<HTMLIFrameElement>('iframe, frame')) {
     const r = f.getBoundingClientRect();
     if (r.width < LIMITS.minVideoWidth || r.height < LIMITS.minVideoHeight) continue;
-    let reachable = false;
     try {
-      reachable = f.contentDocument !== null;
+      if (!f.contentDocument) return true;
     } catch {
-      /* cross-origin */
+      return true;
     }
-    if (!reachable) return true;
   }
   return false;
 }
@@ -267,6 +271,7 @@ export async function showNoVideoNotice(doc: Document, deps: ControllerDeps, too
   }
   const win = doc.defaultView ?? window;
 
+  const noop = () => {};
   const bar = createClipBar(
     {
       windowStart: 0,
@@ -284,13 +289,13 @@ export async function showNoVideoNotice(doc: Document, deps: ControllerDeps, too
       maxClip: 0,
     },
     {
-      onRangeChange: () => undefined,
-      onSave: () => undefined,
-      onCancel: () => undefined,
+      onRangeChange: noop,
+      onSave: noop,
+      onCancel: noop,
       onClose: () => dismiss(),
       onAction: () => dismiss(),
-      onPlaySelection: () => undefined,
-      onHeight: () => undefined,
+      onPlaySelection: noop,
+      onHeight: noop,
     },
   );
   // No video: an off-screen rect docks the bar to the bottom of the viewport (DESIGN §3, rule 3).
@@ -322,16 +327,49 @@ function onMessage(msg: unknown, sender: chrome.runtime.MessageSender, respond: 
   switch (m.type) {
     case 'pc/count': {
       const counted = countVideos(document);
+      // A document may still be parsing a player or waiting for an embedded one.
+      if (document.readyState !== 'complete') counted.loading = true;
       respond(counted);
-      // Nothing to show here: the worker sends this frame nothing more (a notice injects picker.js again).
-      if (counted.videos === 0 && !counted.open) releaseWhenIdle();
+      // A loading frame retains the listener until the recount or a cancellation.
+      if (!counted.videos && !counted.loading) {
+        endPicking();
+        releaseWhenIdle();
+      }
       return undefined;
+    }
+    case 'pc/settle': {
+      // A second invoke, Escape or a choice cancels this one-shot reply. Do not
+      // leave a load listener, even when a subframe blocks the page indefinitely.
+      finishWait?.();
+      const frames = () => Array.from(document.querySelectorAll('iframe'));
+      const initial = new Set(frames());
+      let target: Window | HTMLIFrameElement = window;
+      const done = () => {
+        target.removeEventListener('load', loaded);
+        finishWait = undefined;
+        respond({ ok: !!cancelPicking && document.readyState === 'complete' });
+      };
+      // replaceWith can synchronously finish the parent during removal.
+      // Inspect the completed mutation before resolving a provisional choice.
+      const loaded = () => queueMicrotask(() => {
+        if (finishWait !== done) return;
+        const next = frames().find(f => !initial.has(f) && f.loading !== 'lazy' &&
+          /^https?:/.test(f.src) && f.contentDocument?.URL === 'about:blank');
+        if (!next || target !== window) return done();
+        target = next;
+        next.addEventListener('load', loaded);
+      });
+      if (!cancelPicking || document.readyState === 'complete') done();
+      else {
+        finishWait = done;
+        window.addEventListener('load', loaded, { once: true });
+      }
+      return true;
     }
     case 'pc/activate': {
       const srcUrl = typeof m.srcUrl === 'string' ? m.srcUrl : undefined;
       const mode = m.mode === 'open' || m.mode === 'pills' ? m.mode : undefined;
-      const int = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n);
-      const numbering = int(m.first) && int(m.total) ? { first: m.first, total: m.total } : undefined;
+      const numbering = Number.isInteger(m.first) && Number.isInteger(m.total) ? { first: m.first!, total: m.total! } : undefined;
       // Only an activation aimed at this frame (hover pill, right-click; no mode) takes the video boot.js
       // left; a tab-wide one leaves it.
       respond(activatePicker(document, frameDeps(), srcUrl, mode, numbering, mode ? undefined : takeClicked()));
@@ -340,8 +378,7 @@ function onMessage(msg: unknown, sender: chrome.runtime.MessageSender, respond: 
     }
     case 'pc/notice':
       if (window === window.top && m.reason === 'no-video') {
-        const tooSmall = typeof m.tooSmall === 'number' && m.tooSmall > 0 ? m.tooSmall : 0;
-        void showNoVideoNotice(document, frameDeps(), tooSmall);
+        void showNoVideoNotice(document, frameDeps(), m.tooSmall);
       } else releaseWhenIdle();
       respond({ ok: true });
       return undefined;
@@ -367,4 +404,4 @@ function install(): void {
 }
 
 // Only in an extension content script; the demo page imports the functions above.
-if (typeof chrome !== 'undefined' && chrome.runtime?.id && chrome.runtime.onMessage) install();
+if (globalThis.chrome?.runtime?.id && chrome.runtime.onMessage) install();

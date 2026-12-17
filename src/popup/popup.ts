@@ -74,6 +74,7 @@ function wireClip(tabId: number | undefined): void {
   btn.addEventListener('click', async () => {
     if (btn.getAttribute('aria-disabled') === 'true' || btn.getAttribute('aria-busy') === 'true') return;
     btn.setAttribute('aria-busy', 'true');
+    setMsg('status', t('popupFinding'));
     const r = await send<'pc/activate-tab'>({ type: 'pc/activate-tab', tabId });
     btn.removeAttribute('aria-busy');
     if (r?.ok) {

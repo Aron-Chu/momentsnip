@@ -646,6 +646,49 @@ describe('the message listener goes with the last Momentsnip UI in its frame (ch
     expect(listeners.size).toBe(1);
   });
 
+  it.each(['escape', 'loaded'] as const)('cleans up waiting for a late player (%s)', async (outcome) => {
+    const ready = vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading');
+    try {
+      expect(send({ type: 'pc/count' })).toEqual({ videos: 0, tooSmall: 0, loading: true });
+      send({ type: 'pc/activate', mode: 'pills', first: 1, total: 0 });
+      const reply = vi.fn();
+      for (const listener of listeners) {
+        expect(listener({ type: 'pc/settle' }, { id: 'ext' }, reply)).toBe(true);
+      }
+      expect(reply).not.toHaveBeenCalled();
+      if (outcome === 'escape') esc();
+      ready.mockReturnValue('complete');
+      window.dispatchEvent(new Event('load'));
+      await Promise.resolve();
+      expect(reply).toHaveBeenCalledTimes(1);
+      expect(reply).toHaveBeenCalledWith({ ok: outcome === 'loaded' });
+      if (outcome === 'loaded') send({ type: 'pc/count' });
+      await settle();
+      expect(listeners.size).toBe(0);
+      expect(g[GUARD]).toBeUndefined();
+    } finally {
+      ready.mockRestore();
+    }
+  });
+
+  it('Escape between load and the recount prevents a stale reply', async () => {
+    const ready = vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading');
+    try {
+      send({ type: 'pc/count' });
+      send({ type: 'pc/activate', mode: 'pills', first: 1, total: 0 });
+      const reply = vi.fn();
+      for (const listener of listeners) listener({ type: 'pc/settle' }, { id: 'ext' }, reply);
+      ready.mockReturnValue('complete');
+      window.dispatchEvent(new Event('load'));
+      esc();
+      await settle();
+      expect(reply).toHaveBeenCalledExactlyOnceWith({ ok: false });
+      expect(listeners.size).toBe(0);
+    } finally {
+      ready.mockRestore();
+    }
+  });
+
   it('a frame that counted nothing lets it go; one that counted a video keeps it for the activation', async () => {
     expect(send({ type: 'pc/count' })).toEqual({ videos: 0, tooSmall: 0 });
     await settle();

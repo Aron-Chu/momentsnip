@@ -4,7 +4,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { startFixtureServer, type FixtureServer } from '../../fixtures/server.mjs';
 import { activate, launchWithExtension, saveButton, waitForBarKind, waitForVideo, type ExtensionSession } from '../helpers/extension';
-import { focusedInBar, modeChip } from '../helpers/bar';
+import { collectDownloads, focusedInBar, modeChip } from '../helpers/bar';
 import { startLoggingProxy, type LoggingProxy } from '../helpers/proxy';
 
 interface Box {
@@ -61,7 +61,9 @@ function layout(page: Page): Promise<Layout> {
     for (const el of root.querySelectorAll<HTMLElement>('button, .qw, .ro')) {
       if (!shown(el) || !el.textContent?.trim()) continue;
       const range = document.createRange();
-      range.selectNodeContents(el);
+      // Save has a separate 3 px progress fill at its bottom edge. Range
+      // includes that non-text box once progress is nonzero. Only the label can wrap.
+      range.selectNodeContents(el.matches('button.save') ? el.querySelector('.lbl')! : el);
       const lines: number[] = [];
       for (const r of range.getClientRects()) {
         if (r.height === 0 || r.width === 0) continue;
@@ -139,7 +141,7 @@ for (const width of [640, 960]) {
       expect(Math.abs(ready.bar.w - width)).toBeLessThanOrEqual(1);
       expect(ready.bar.y).toBeGreaterThanOrEqual(video.y + video.height);
 
-      const download = page.waitForEvent('download', { timeout: 60_000 });
+      const downloads = collectDownloads(page);
       await saveButton(page).click();
       const busyKind = kind === 'record' ? 'recording' : 'saving';
       await waitForBarKind(page, busyKind);
@@ -155,7 +157,7 @@ for (const width of [640, 960]) {
       expectSameBox(busy.end, busy.slot, `${busyKind} cancel fills the slot`);
 
       proxy?.hold(false);
-      await download;
+      await expect.poll(() => downloads.length, { timeout: 60_000 }).toBe(1);
       await waitForBarKind(page, 'saved');
       const saved = await layout(page);
       console.log(`[layout ${width} ${kind}] ${busyKind} and saved match ready: bar h ${busy.bar.h.toFixed(1)} / ${saved.bar.h.toFixed(1)}`);

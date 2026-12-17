@@ -151,7 +151,7 @@ describe('handlers', () => {
     });
   }
   const sent = () =>
-    chrome.tabs.sendMessage.mock.calls.map(([tab, msg, opts]) => [tab, msg, (opts as { frameId: number }).frameId]);
+    chrome.tabs.sendMessage.mock.calls.map(([tab, msg, opts]) => [tab, msg, (opts as { frameId: number } | undefined)?.frameId]);
   const ofType = (type: string) => sent().filter(([, m]) => (m as { type: string }).type === type);
 
   it('toolbar: counts every frame, then opens the bar only in the frame with the only video', async () => {
@@ -159,6 +159,7 @@ describe('handlers', () => {
     expect(await send({ type: 'pc/activate-tab', tabId: 7 }, popup)).toEqual({ ok: true });
     expect(chrome.scripting.executeScript).toHaveBeenCalledWith({
       target: { tabId: 7, allFrames: true },
+      injectImmediately: true,
       files: ['content/picker.js'],
     });
     expect(sent()).toEqual([
@@ -167,6 +168,50 @@ describe('handlers', () => {
       [7, { type: 'pc/activate', mode: 'open' }, 4],
     ]);
   });
+
+  it.each(['empty', 'second', 'only', 'cancelled', 'navigated'] as const)(
+    'does not hold the popup open for a slow frame (%s)',
+    async (scenario) => {
+      const initial = scenario === 'only' ? 0 : 1;
+      const counts = [
+        { videos: initial, tooSmall: 0, loading: true },
+        { videos: 0, tooSmall: 0, loading: true },
+      ];
+      let release!: (r: { ok: boolean }) => void;
+      const wait = new Promise<{ ok: boolean }>((resolve) => { release = resolve; });
+      const frames = [{ frameId: 0, documentId: 'original' }, { frameId: 1, documentId: 'child' }];
+      chrome.scripting.executeScript.mockResolvedValueOnce(frames as never);
+      const nextFrames = scenario === 'navigated' ? [{ frameId: 0, documentId: 'new' }] : frames;
+      chrome.scripting.executeScript.mockResolvedValueOnce(nextFrames as never);
+      chrome.tabs.sendMessage.mockImplementation(async (_tab, msg, target) => {
+        const type = (msg as { type: string }).type;
+        if (type === 'pc/settle') return wait;
+        return counts[(target as { frameId: number }).frameId];
+      });
+      expect(await sw.activate(7)).toEqual({ ok: true });
+      expect(ofType('pc/activate')).toHaveLength(2);
+      expect(ofType('pc/activate')[0]).toEqual([7, { type: 'pc/activate', mode: 'pills', first: 1, total: initial }, 0]);
+      expect(ofType('pc/settle')).toEqual([[7, { type: 'pc/settle' }, 0]]);
+      expect(ofType('pc/notice')).toHaveLength(0);
+
+      for (const r of counts) r.loading = false;
+      if (scenario === 'second' || scenario === 'only') counts[1]!.videos = 1;
+      if (scenario === 'navigated') counts.length = 0;
+      release({ ok: scenario !== 'cancelled' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(scenario === 'cancelled' ? 1 : 2);
+      expect(ofType('pc/notice')).toHaveLength(0);
+      const next = ofType('pc/activate').slice(2);
+      if (scenario === 'empty' || scenario === 'only') {
+        expect(next).toEqual([[7, { type: 'pc/activate', mode: 'open' }, scenario === 'empty' ? 0 : 1]]);
+      } else if (scenario === 'second') {
+        expect(next).toEqual([
+          [7, { type: 'pc/activate', mode: 'pills', first: 1, total: 2 }, 0],
+          [7, { type: 'pc/activate', mode: 'pills', first: 2, total: 2 }, 1],
+        ]);
+      } else expect(next).toEqual([]);
+    },
+  );
 
   it('toolbar: one video in each of two frames shows pills in both and opens no bar', async () => {
     frames({ 0: { videos: 1, tooSmall: 0 }, 4: { videos: 1, tooSmall: 0 }, 6: { videos: 0, tooSmall: 2 } });
@@ -422,10 +467,10 @@ describe('context menu and shortcut', () => {
   it('the shortcut activates every frame of its tab, or of the active tab', async () => {
     chrome.commands.onCommand.fire('clip-video', { id: 7 });
     await settle();
-    expect(chrome.scripting.executeScript).toHaveBeenCalledWith({ target: { tabId: 7, allFrames: true }, files: ['content/picker.js'] });
+    expect(chrome.scripting.executeScript).toHaveBeenCalledWith({ target: { tabId: 7, allFrames: true }, files: ['content/picker.js'], injectImmediately: true });
     chrome.commands.onCommand.fire('clip-video', undefined);
     await settle();
-    expect(chrome.scripting.executeScript).toHaveBeenCalledWith({ target: { tabId: 9, allFrames: true }, files: ['content/picker.js'] });
+    expect(chrome.scripting.executeScript).toHaveBeenCalledWith({ target: { tabId: 9, allFrames: true }, files: ['content/picker.js'], injectImmediately: true });
     chrome.scripting.executeScript.mockClear();
     chrome.commands.onCommand.fire('something-else', { id: 7 });
     await settle();

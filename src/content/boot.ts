@@ -42,8 +42,7 @@ const label = (key: string, fallback: string): string => {
 
 function big(video: HTMLVideoElement): boolean {
   const r = video.getBoundingClientRect();
-  const d = video.duration;
-  return r.width >= LIMITS.minVideoWidth && r.height >= LIMITS.minVideoHeight && (d > 0 || d === Infinity);
+  return r.width >= LIMITS.minVideoWidth && r.height >= LIMITS.minVideoHeight && video.duration > 0;
 }
 
 function hide(): void {
@@ -141,6 +140,8 @@ function under(e: MouseEvent): HTMLVideoElement | undefined {
 }
 
 function onOver(e: PointerEvent): void {
+  // Removing a picker pill exposes the video underneath, even without mouse movement.
+  if ((globalThis as Record<symbol, unknown>)[Symbol.for('momentsnip.picker')]) return;
   const target = under(e);
   if (!target || shown?.video === target) return;
   // Shadow DOM shows this listener the host: its pointerout comes when the pointer leaves the host.

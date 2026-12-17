@@ -181,7 +181,7 @@ export function createClipBar(model: BarModel, cb: BarCallbacks): ClipBar {
 
   // ---------------------------------------------------------------- range
   function readouts(r: ClipRange, hot: RangeEdge | null): void {
-    const opts = { tenths: true, forceHours: forceHours() };
+    const opts = { tenths: true, precise: true, forceHours: forceHours() };
     setText(roIn, formatTime(r.start, opts));
     setText(roOut, formatTime(r.end, opts));
     setText(roLen, formatDuration(r.end - r.start));

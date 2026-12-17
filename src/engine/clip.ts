@@ -111,6 +111,7 @@ export async function clipSection(req: EngineRequest, opts: ClipSectionOptions =
 
   const source = new UrlSource(req.url, {
     fetchFn: wrapFetch(opts.fetchFn ?? globalThis.fetch.bind(globalThis), state, fail, {
+      cutEnd: isHls && !req.anchor ? req.end : undefined,
       allowFullDownload,
       refuseLocal: opts.refuseLocal === true,
     }),
@@ -375,7 +376,11 @@ export function hasProtectedKey(playlist: string): boolean {
  * Notes in `out` which segments (and init segments) a media playlist lists as whole files and which
  * as a byte range of a larger file. A byte range wins when one URL is listed both ways.
  */
-export function noteSegments(playlist: string, base: string, out: Map<string, boolean>): void {
+export function noteSegments(playlist: string, base: string, out: Map<string, boolean>, cutEnd = Infinity): string | undefined {
+  // A scheduling hint only. The demuxer still decides which segments to request.
+  let time = 0;
+  let duration = 0;
+  let next: string | undefined;
   let segment = false;
   let ranged = false;
   const note = (uri: string, whole: boolean): void => {
@@ -384,18 +389,25 @@ export function noteSegments(playlist: string, base: string, out: Map<string, bo
   };
   for (const raw of playlist.split(/\r?\n/)) {
     const line = raw.trim();
-    if (line.startsWith('#EXTINF:')) segment = true;
-    else if (line.startsWith('#EXT-X-BYTERANGE:')) ranged = true;
+    if (line.startsWith('#EXTINF:')) {
+      segment = true;
+      duration = Number.parseFloat(line.slice(8));
+    } else if (line.startsWith('#EXT-X-BYTERANGE:')) ranged = true;
     else if (line.startsWith('#EXT-X-MAP:')) {
       const attrs = parseAttributes(line.slice(11));
       const uri = attrs.get('URI');
       if (uri) note(uri, !attrs.has('BYTERANGE'));
     } else if (line && !line.startsWith('#')) {
       // A URI line: a segment after #EXTINF; in a master playlist, a variant, which is not noted.
-      if (segment) note(line, !ranged);
+      if (segment) {
+        note(line, !ranged);
+        if (!ranged && !next && time >= cutEnd) next = absoluteUrl(line, base);
+        time += duration;
+      }
       segment = ranged = false;
     }
   }
+  return next && playlist.includes('#EXT-X-ENDLIST') && out.get(next) ? next : undefined;
 }
 
 /** anchorTime: that read does not list the anchor segment, so its start could only be estimated. */
@@ -474,8 +486,9 @@ function wrapFetch(
   inner: typeof fetch,
   state: RunState,
   fail: (code: ClipErrorCode, message: string) => ClipError,
-  opts: { allowFullDownload: boolean; refuseLocal: boolean },
+  opts: { allowFullDownload: boolean; refuseLocal: boolean; cutEnd?: number },
 ): typeof fetch {
+  const speculative = new Set<string>();
   /** Refuses a request or redirect target on a blocked host (R8) or, when asked, on a local address. */
   const check = (target: string): void => {
     if (isBlockedUrl(target)) throw fail('blocked', 'the media is on a blocked host');
@@ -490,6 +503,12 @@ function wrapFetch(
     const capped = init !== asked;
     let res: Response;
     try {
+      // Let the copy finish and dispose a queued read before sending a speculative
+      // request. If reordered frames require the segment, fetch it as usual.
+      if (speculative.delete(url) && init?.signal) {
+        await globalThis.scheduler?.yield?.();
+        init.signal.throwIfAborted();
+      }
       res = await inner(input, init);
     } catch (e) {
       if (init?.signal?.aborted) throw e;
@@ -566,7 +585,8 @@ function wrapFetch(
       if (hasProtectedKey(text)) throw fail('drm', 'protected HLS key method');
       // Mediabunny resolves the playlist's URIs against the URL after redirects.
       const base = res.redirected && res.url ? res.url : url;
-      noteSegments(text, base, state.segments);
+      const next = noteSegments(text, base, state.segments, opts.cutEnd);
+      if (next) speculative.add(next);
       const key = absoluteUrl(url);
       if (!state.playlists.has(key)) state.playlists.set(key, { text, base });
       return rebuild(res, text);

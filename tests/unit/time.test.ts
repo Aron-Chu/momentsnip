@@ -42,6 +42,12 @@ describe('formatDuration', () => {
 });
 
 describe('ariaTime', () => {
+  it('speaks the slider precision across minute boundaries', () => {
+    expect(ariaTime(59.999)).toBe('59.999 seconds');
+    expect(ariaTime(59.9999)).toBe('1 minute');
+    expect(ariaTime(3601.005)).toBe('1 hour 1.005 seconds');
+  });
+
   it('speaks the time', () => {
     expect(ariaTime(270)).toBe('4 minutes 30 seconds');
     expect(ariaTime(61)).toBe('1 minute 1 second');

@@ -85,87 +85,81 @@ async function blockedFile(tabId: number): Promise<boolean> {
   }
 }
 
-type Counted = ContentReplies['pc/count'] | undefined;
-
 function sendTo<R>(tabId: number, msg: ToContent, frameId: number): Promise<R | undefined> {
   return (chrome.tabs.sendMessage(tabId, msg, { frameId }) as Promise<R | undefined>).catch(() => undefined);
 }
 
-const count = (r: Counted, k: 'videos' | 'tooSmall'): number => (typeof r?.[k] === 'number' && r[k] > 0 ? r[k] : 0);
-
-/** A picker that went away after it was injected or counted (its frame navigated) answers nothing. */
-function answered<R>(replies: (R | undefined)[]): R[] {
-  if (replies.every((r) => r === undefined)) throw new Error('No picker answered');
-  return replies as R[];
+/** A frame that navigated away no longer answers. Report failure if no one took the action. */
+function answered(replies: unknown[]): void {
+  if (!replies.some(Boolean)) throw new Error();
 }
 
+const dismiss = (tabId: number) =>
+  chrome.tabs.sendMessage(tabId, { type: 'pc/cancel-picking' }).catch(() => undefined);
+
 /**
- * A frame-targeted activation (context menu, Clip pill) goes straight to its frame.
- * Otherwise every frame counts first and the worker decides, so one activation opens
- * at most one bar: a frame with a bar already open only focuses it, one eligible video
- * opens it, several show a pill each (numbered 1..N across the tab's frames).
+ * An explicit target wins. Otherwise count all permitted frames immediately.
+ * While the page is incomplete, offer any visible videos right now and wait
+ * for a load reply before the next count, without holding up the popup.
  */
 export async function activate(
   tabId: number,
   opts: { frameId?: number; srcUrl?: string } = {},
+  pendingDocument?: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const { frameId } = opts;
-    // allFrames injects wherever the extension may run: the tab's own frames with
-    // activeTab, every frame with "Work on all sites". Frames it may not touch are skipped.
-    const target: chrome.scripting.InjectionTarget =
-      frameId !== undefined ? { tabId, frameIds: [frameId] } : { tabId, allFrames: true };
-    const results = await chrome.scripting.executeScript({ target, files: ['content/picker.js'] });
-    const frames = [...new Set((results ?? []).map((r) => r.frameId))];
-    if (frames.length === 0) frames.push(frameId ?? 0);
-    const activateMsg = (mode?: 'open' | 'pills', pills?: { first: number; total: number }): ToContent => {
-      const m: ToContent = { type: 'pc/activate' };
-      if (opts.srcUrl && isHttpUrl(opts.srcUrl)) m.srcUrl = opts.srcUrl;
-      if (mode) m.mode = mode;
-      if (pills) Object.assign(m, pills);
-      return m;
-    };
-
-    let replies: Counted[];
-    if (frameId !== undefined) {
-      replies = answered(await Promise.all(frames.map((id) => sendTo<Counted>(tabId, activateMsg(), id))));
-    } else {
-      replies = await Promise.all(frames.map((id) => sendTo<Counted>(tabId, { type: 'pc/count' }, id)));
-      const open = frames.findIndex((_, i) => replies[i]?.open === true);
-      const holding = frames.filter((_, i) => count(replies[i], 'videos') > 0);
-      const total = replies.reduce((n, r) => n + count(r, 'videos'), 0);
-      if (open >= 0) {
-        // A bar is already open: focus it, show no pills anywhere, so there is never a second bar.
-        // 'open' (a bar there wins) also leaves the video of an earlier right-click there unused.
-        answered([await sendTo(tabId, activateMsg('open'), frames[open]!)]);
-      } else if (total === 1) {
-        answered([await sendTo(tabId, activateMsg('open'), holding[0]!)]);
-      } else if (total > 1) {
-        let first = 1;
-        const shown = await Promise.all(
-          frames.map((id, i) => {
-            const n = count(replies[i], 'videos');
-            if (n === 0) return undefined;
-            const pills = { first, total };
-            first += n;
-            return sendTo(tabId, activateMsg('pills', pills), id);
-          }),
-        );
-        // Success when at least one frame shows its pills.
-        answered(shown);
+    const { frameId, srcUrl } = opts;
+    const target = frameId === undefined ? { tabId, allFrames: true } : { tabId, frameIds: [frameId] };
+    const inject = (target: chrome.scripting.InjectionTarget, eager = false) =>
+      chrome.scripting.executeScript({ target, files: ['content/picker.js'], ...(eager && { injectImmediately: true }) });
+    const results = await inject(target, frameId === undefined);
+    const doc = results[0]?.documentId;
+    // Re-discover any iframe replaced during load. Never show the UI on a new tab document.
+    if (pendingDocument && doc !== pendingDocument) {
+      await dismiss(tabId);
+      return { ok: true };
+    }
+    const frames = results.map((r) => r.frameId);
+    if (!frames.length) frames.push(frameId ?? 0);
+    const send = (id: number, msg: ToContent) => sendTo<ContentReplies['pc/count']>(tabId, msg, id);
+    const action: ToContent = { type: 'pc/activate' };
+    if (isHttpUrl(srcUrl)) action.srcUrl = srcUrl;
+    const replies = await Promise.all(frames.map((id) => send(id, frameId === undefined ? { type: 'pc/count' } : action)));
+    const total = replies.reduce((n, r) => n + (r?.videos ?? 0), 0);
+    const loading = replies.findIndex((r) => r?.loading);
+    const open = replies.findIndex((r) => r?.open);
+    if (frameId !== undefined) answered(replies);
+    else if (open >= 0 || (total === 1 && loading < 0)) {
+      if (open >= 0) await dismiss(tabId);
+      const i = open >= 0 ? open : replies.findIndex((r) => r?.videos);
+      answered([await send(frames[i]!, { ...action, mode: 'open' })]);
+    } else if (total || loading >= 0) {
+      let first = 1;
+      answered(await Promise.all(frames.map((id, i) => {
+        const r = replies[i];
+        if (!r?.videos && !r?.loading) return;
+        const out = send(id, { ...action, mode: 'pills', first, total });
+        first += r.videos;
+        return out;
+      })));
+      if (loading >= 0) {
+        // Top frame comes first in executeScript results. Its load normally
+        // covers all child frames. A lazy child may still need its own turn.
+        void sendTo<ContentReplies['pc/settle']>(tabId, { type: 'pc/settle' }, frames[loading]!).then((r) => {
+          if (r?.ok) void activate(tabId, {}, doc);
+        });
       }
     }
-    if (replies.every((r) => count(r, 'videos') === 0 && r?.open !== true)) {
-      const tooSmall = replies.reduce((n, r) => n + count(r, 'tooSmall'), 0);
-      const notice: ToContent = { type: 'pc/notice', reason: 'no-video' };
-      if (tooSmall > 0) notice.tooSmall = tooSmall;
-      // A frame with nothing to show has let its picker go (check 10): inject it in the top frame again to say so.
-      // A refused injection is not the end: a picker still listening there can show the notice.
-      await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ['content/picker.js'] }).catch(() => undefined);
-      // Success only when a picker took the notice; otherwise nothing was shown.
-      answered([await sendTo(tabId, notice, 0)]);
+    if (!total && loading < 0 && open < 0) {
+      const small = replies.reduce((n, r) => n + (r?.tooSmall ?? 0), 0);
+      const msg: ToContent = { type: 'pc/notice', reason: 'no-video' };
+      if (small) msg.tooSmall = small;
+      // Empty frames release their listener after counting. A surviving listener
+      // can still take the notice if the second injection is refused.
+      await inject({ tabId, frameIds: [0] }).catch(() => undefined);
+      answered([await send(0, msg)]);
     }
-    void clearFailure(tabId);
+    void badge(tabId);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: injectError(e, await blockedFile(tabId)) };
@@ -174,15 +168,13 @@ export async function activate(
 
 // --- failure badge (shortcut and context menu have no popup to show the reason) ----
 
-const FAILURE_BADGE = '!';
 /** Tabs showing the failure badge, mirrored in chrome.storage.session so a restarted worker still clears them. */
 const FLAGGED_KEY = 'pc.flagged';
 let flagged = new Set<number>();
-const flaggedRestored: Promise<void> = Promise.resolve()
-  .then(() => chrome.storage.session.get(FLAGGED_KEY))
+const flaggedRestored: Promise<void> = chrome.storage.session.get(FLAGGED_KEY)
   .then((r) => {
     const ids = (r as Record<string, unknown>)[FLAGGED_KEY];
-    if (Array.isArray(ids)) flagged = new Set([...ids.filter(isId), ...flagged]);
+    if (Array.isArray(ids)) flagged = new Set(ids.filter(isId));
   })
   .catch(() => undefined);
 
@@ -205,27 +197,15 @@ const loads = new Map<number, number>();
 function onTabUpdated(tabId: number, info: chrome.tabs.TabChangeInfo): void {
   if (info.status !== 'loading') return;
   loads.set(tabId, (loads.get(tabId) ?? 0) + 1);
-  void flaggedRestored.then(() => (flagged.has(tabId) ? clearFailure(tabId) : undefined));
+  void flaggedRestored.then(() => (flagged.has(tabId) ? badge(tabId) : undefined));
 }
 
-async function showFailure(tabId: number, error: string): Promise<void> {
-  await setFlagged(tabId, true);
+async function badge(tabId: number, error?: string): Promise<void> {
+  await setFlagged(tabId, !!error);
   try {
     await Promise.all([
-      chrome.action.setBadgeText({ tabId, text: FAILURE_BADGE }),
-      chrome.action.setTitle({ tabId, title: error }),
-    ]);
-  } catch {
-    // The tab closed meanwhile.
-  }
-}
-
-async function clearFailure(tabId: number): Promise<void> {
-  await setFlagged(tabId, false);
-  try {
-    await Promise.all([
-      chrome.action.setBadgeText({ tabId, text: '' }),
-      chrome.action.setTitle({ tabId, title: t('actionTitle') }),
+      chrome.action.setBadgeText({ tabId, text: error ? '!' : '' }),
+      chrome.action.setTitle({ tabId, title: error ?? t('actionTitle') }),
     ]);
   } catch {
     // The tab closed meanwhile.
@@ -239,7 +219,7 @@ async function activateShown(tabId: number, opts?: { frameId?: number; srcUrl?: 
   // The tab began loading another page meanwhile: the failure belongs to the page before.
   if (r.ok || loads.get(tabId) !== load) return;
   // From here on a new load finds the tab flagged and clears the badge itself.
-  await showFailure(tabId, r.error);
+  await badge(tabId, r.error);
 }
 
 async function activeTabId(): Promise<number | undefined> {
@@ -255,9 +235,7 @@ async function handle(msg: Incoming, sender: chrome.runtime.MessageSender): Prom
       // Only boot.js (the hover pill) sends this, and it runs only with "Work on all sites". A page
       // loaded before the user turned that off still has it: without the grant its pill does nothing.
       if (!(await isAllSites())) return { ok: false, error: t('stopNeedsAllSites') } satisfies Reply<'pc/activate-frame'>;
-      const opts: { frameId: number; srcUrl?: string } = { frameId: sender.frameId! };
-      if (msg.srcUrl) opts.srcUrl = msg.srcUrl;
-      return (await activate(sender.tab!.id!, opts)) satisfies Reply<'pc/activate-frame'>;
+      return activate(sender.tab!.id!, { frameId: sender.frameId!, srcUrl: msg.srcUrl });
     }
     case 'pc/inject-engine': {
       try {
@@ -280,7 +258,7 @@ async function handle(msg: Incoming, sender: chrome.runtime.MessageSender): Prom
       // The popup asks for status as it opens: it now shows the state, so the badge goes.
       if (sender.tab === undefined) {
         void activeTabId()
-          .then((id) => (id === undefined ? undefined : clearFailure(id)))
+          .then((id) => (id === undefined ? undefined : badge(id)))
           .catch(() => undefined);
       }
       return {
@@ -306,8 +284,7 @@ async function handle(msg: Incoming, sender: chrome.runtime.MessageSender): Prom
       return (await activate(msg.tabId)) satisfies Reply<'pc/activate-tab'>;
     case 'pc/picked': {
       // Every frame of the tab; the sender has already ended its own picking, so it ignores this.
-      const cancel: ToContent = { type: 'pc/cancel-picking' };
-      await (chrome.tabs.sendMessage(sender.tab!.id!, cancel) as Promise<unknown>).catch(() => undefined);
+      await dismiss(sender.tab!.id!);
       return { ok: true } satisfies Reply<'pc/picked'>;
     }
   }
@@ -341,20 +318,15 @@ chrome.runtime.onStartup.addListener(() => void syncPower());
 chrome.permissions.onAdded.addListener(() => void syncPower());
 chrome.permissions.onRemoved.addListener(() => void syncPower());
 
-chrome.commands.onCommand.addListener((command, tab) => {
+chrome.commands.onCommand.addListener(async (command, tab) => {
   if (command !== COMMAND) return;
-  void (async () => {
-    const tabId = tab?.id ?? (await activeTabId());
-    if (tabId !== undefined) await activateShown(tabId);
-  })();
+  const tabId = tab?.id ?? (await activeTabId());
+  if (tabId !== undefined) await activateShown(tabId);
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== MENU_ID || tab?.id === undefined) return;
-  const opts: { frameId?: number; srcUrl?: string } = {};
-  if (isId(info.frameId)) opts.frameId = info.frameId;
-  if (info.srcUrl) opts.srcUrl = info.srcUrl;
-  void activateShown(tab.id, opts);
+  void activateShown(tab.id, { frameId: isId(info.frameId) ? info.frameId : undefined, srcUrl: info.srcUrl });
 });
 
 chrome.runtime.onMessage.addListener(onMessage);
