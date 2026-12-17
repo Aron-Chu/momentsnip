@@ -420,7 +420,7 @@ export function createTimeline(
     const ticks = ticksFor(span(m.view) / m.width);
     const tenths = ticks.major < 1;
     const hours = scene.we >= 3600;
-    c.font = '500 12px ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    c.font = '500 12px system-ui,sans-serif';
     c.textBaseline = 'alphabetic';
     // Hover label first, so ruler labels under it can be skipped.
     let hx0 = Infinity;
