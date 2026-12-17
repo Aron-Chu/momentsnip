@@ -1,5 +1,5 @@
 // Colour rules for the bar, the pill, the picker hint and the popup (DESIGN §2):
-// neutral glass, one lime accent, no violet, and the contrast the design promises.
+// one lime accent on the bar, the orange band in the popup, no violet, and the contrast the design promises.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -32,6 +32,17 @@ const popup = read('src/popup/popup.css');
 const lightAt = popup.indexOf('@media (prefers-color-scheme: light)');
 const ppDark = tokens(popup.slice(0, lightAt), 'pp');
 const ppLight = { ...ppDark, ...tokens(popup.slice(lightAt), 'pp') };
+/** A token's colour, following var() references inside the same scheme. */
+const pp = (t: Record<string, string>, k: string): RGB => {
+  const v = t[k]!;
+  const ref = /^var\(--pp-([\w-]+)\)$/.exec(v);
+  return ref ? pp(t, ref[1]!) : hex(v);
+};
+/** The value a top-level popup rule gives a property: `rule(".pp-title", "color")`. */
+const rule = (sel: string, prop: string): string => {
+  const body = new RegExp(`\\n${sel.replace(/[.[\]"()*+?^$|\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(popup)?.[1] ?? '';
+  return new RegExp(`\\n\\s*${prop}: ([^;]+);`).exec(body)?.[1]!.trim() ?? '';
+};
 
 // The pill's glass (rgb(14 14 16 / .92)).
 const GLASS: RGB = [14, 14, 16];
@@ -102,17 +113,9 @@ describe('bar tokens', () => {
 });
 
 describe('popup tokens', () => {
-  it('match the bar for text, accent, status and focus (dark scheme)', () => {
-    const pairs: [string, string][] = [
-      ['text', 'text'],
-      ['text-2', 'text-2'],
-      ['text-3', 'text-3'],
-      ['accent', 'accent'],
-      ['on-accent', 'on-accent'],
-      ['ok', 'ok'],
-      ['bad', 'danger'],
-    ];
-    for (const [pp, s] of pairs) expect(ppDark[pp], `--pp-${pp} vs --sc-${s}`).toBe(sc[s]);
+  it('carry no lime, and the focus ring is the same as the bar ring (dark scheme)', () => {
+    // Lime means Save and the selection, on the bar only.
+    expect(popup.toLowerCase()).not.toContain(sc.accent!);
     const norm = (v: string) => v.replace(/^2px solid /, '').replace(/\s+/g, '').replace(/\/0\./, '/.');
     expect(norm(ppDark.focus!)).toBe(norm(sc.focus!));
   });
@@ -127,36 +130,49 @@ describe('popup tokens', () => {
           expect(ratio(hex(t[k]!), hex(t[bg]!)), `${name} ${k} on ${bg}`).toBeGreaterThanOrEqual(4.5);
         }
       }
-      // The primary: lime fill, ink label.
-      expect(ratio(hex(t.accent!), hex(t['on-accent']!)), name).toBeGreaterThanOrEqual(4.5);
-    }
-    // Light scheme: the switch's on track and the focus ring are ink, 3:1 or more on white.
-    expect(ppLight.on).toBe('#0b0d00');
-    expect(ratio(hex(ppLight.on!), hex(ppLight.card!))).toBeGreaterThanOrEqual(3);
-    expect(ratio(hex(ppLight.focus!), hex(ppLight.card!))).toBeGreaterThanOrEqual(3);
-    expect(ratio(hex(ppLight.track!), hex(ppLight.card!))).toBeGreaterThanOrEqual(3);
-    // The off track and the URL field's edge show against the card in both schemes.
-    for (const [name, t] of [
-      ['dark', ppDark],
-      ['light', ppLight],
-    ] as const) {
-      expect(ratio(hex(t.track!), hex(t.card!)), `${name} track`).toBeGreaterThanOrEqual(3);
-      expect(ratio(hex('#ffffff'), hex(t.track!)), `${name} knob on track`).toBeGreaterThanOrEqual(3);
+      // The focus ring on the page and on the card.
+      for (const bg of ['page', 'card']) {
+        const ring = name === 'dark' ? over([255, 255, 255], 0.9, hex(t[bg]!)) : pp(t, 'focus');
+        expect(ratio(ring, hex(t[bg]!)), `${name} focus on ${bg}`).toBeGreaterThanOrEqual(3);
+      }
+      // The switch: off track, its white knob, the on track and its knob; the URL field's edge.
+      expect(ratio(pp(t, 'track'), hex(t.card!)), `${name} track`).toBeGreaterThanOrEqual(3);
+      expect(ratio(hex('#ffffff'), pp(t, 'track')), `${name} knob on track`).toBeGreaterThanOrEqual(3);
+      expect(ratio(pp(t, 'on'), hex(t.card!)), `${name} on track`).toBeGreaterThanOrEqual(3);
+      expect(ratio(pp(t, 'on-knob'), pp(t, 'on')), `${name} knob on the on track`).toBeGreaterThanOrEqual(3);
       expect(ratio(hex(t['field-edge']!), hex(t.card!)), `${name} field edge`).toBeGreaterThanOrEqual(3);
     }
     expect(popup).toMatch(/\.pp-input \{[^}]*border: 1px solid var\(--pp-field-edge\)/);
-    // Dark scheme: the on track is lime against the card.
-    expect(ppDark.on).toBe('var(--pp-accent)');
-    expect(ratio(hex(ppDark.accent!), hex(ppDark.card!))).toBeGreaterThanOrEqual(3);
+    // In light the on track and the focus ring are ink.
+    expect(pp(ppLight, 'on')).toEqual(pp(ppLight, 'ink'));
+    expect(pp(ppLight, 'focus')).toEqual(pp(ppLight, 'ink'));
+  });
+
+  it('the band: the name, the status and the Clip stub read on orange in both schemes', () => {
+    // No light override: the band and its ink do not flip.
+    expect(ppLight.band).toBe(ppDark.band);
+    expect(ppLight.ink).toBe(ppDark.ink);
+    const band = pp(ppDark, 'band');
+    const ink = pp(ppDark, 'ink');
+    expect(band).toEqual(hex('#ff895e'));
+    expect(rule('.pp-head', 'background')).toBe('var(--pp-band)');
+    expect(rule('.pp-title', 'color')).toBe('var(--pp-ink)');
+    expect(rule('.pp-status', 'color')).toBe('var(--pp-ink)');
+    expect(ratio(ink, band), 'ink on the band').toBeGreaterThanOrEqual(4.5);
+    expect(ratio(hex(rule('.pp-status[data-tone="bad"]', 'color')), band), 'a refusal on the band').toBeGreaterThanOrEqual(4.5);
+    // The stub: ink against the band (a control's edge), its label on it, and its focus ring drawn inside.
+    expect(rule('.pp-primary', 'background')).toBe('var(--pp-ink)');
+    const label = hex(rule('.pp-primary', 'color'));
+    expect(ratio(ink, band), 'stub on the band').toBeGreaterThanOrEqual(3);
+    expect(ratio(label, ink), 'Clip label').toBeGreaterThanOrEqual(4.5);
+    expect(ratio(hex(rule('.pp-primary:focus-visible', 'outline-color')), ink), 'ring inside the stub').toBeGreaterThanOrEqual(3);
   });
 });
 
 describe('popup cascade', () => {
-  it('the light hairline on the primary comes after the base rule, whose border shorthand resets it', () => {
-    const base = popup.search(/\n\.pp-primary \{[^}]*border: 1px solid transparent/);
-    const hairline = popup.search(/@media \(prefers-color-scheme: light\) \{\s*\.pp-primary \{\s*border-color: var\(--pp-line-strong\)/);
-    expect(base).toBeGreaterThan(0);
-    expect(hairline).toBeGreaterThan(base);
+  it('the notched Clip stub draws its focus ring inside, where the mask keeps it', () => {
+    expect(rule('.pp-primary', 'mask')).toMatch(/^radial-gradient\(7px at 0, #0000 98%, #000\) 0 \/ 51% no-repeat, radial-gradient\(7px at 100%/);
+    expect(rule('.pp-primary:focus-visible', 'outline-offset')).toBe('-5px');
   });
 });
 

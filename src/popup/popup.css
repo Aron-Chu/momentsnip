@@ -1,52 +1,55 @@
-/* Momentsnip popup. Neutral greys and one lime accent, the same values as the bar (src/ui/styles.ts, DESIGN §2).
-   tests/unit/styles.test.ts keeps the dark text, accent and focus tokens equal to the bar's. */
+/* Momentsnip popup: the website's ticket (DESIGN §8). An orange band holds the name, the ink Clip stub and
+   the status, and tears off along a row of holes into warm ink (paper in light). No lime here: lime is the
+   bar's Save and selection. tests/unit/styles.test.ts checks the contrast of every pair below. */
 :root {
   color-scheme: dark;
-  --pp-page: #0e0e10;
-  --pp-card: #17171a;
-  --pp-well: #1f1f23;
-  --pp-line: rgba(255, 255, 255, 0.08);
-  --pp-line-strong: rgba(255, 255, 255, 0.16);
+  --pp-page: #241c21;
+  --pp-card: #2f262b;
+  --pp-well: #3a3035;
+  --pp-line: rgba(250, 249, 244, 0.08);
+  --pp-line-strong: rgba(250, 249, 244, 0.16);
   /* The URL field's edge: 3:1 or more on the card, so its extent shows. */
-  --pp-field-edge: #6b6b74;
-  --pp-text: #fafafa;
-  --pp-text-2: #a1a1aa;
-  --pp-text-3: #9a9aa4;
-  --pp-ok: #22c55e;
-  --pp-bad: #f87171;
-  --pp-accent: #e8ff5a;
-  --pp-on-accent: #0b0d00;
+  --pp-field-edge: #8c7c76;
+  --pp-text: #faf9f4;
+  --pp-text-2: #d6c8bf;
+  --pp-text-3: #b9aaa1;
+  --pp-ok: #4ade80;
+  --pp-bad: #fb8c8c;
+  --pp-accent: #faf9f4;
+  --pp-on-accent: #241c21;
   /* Switch: off track, on track and its knob. */
-  --pp-track: #6b6b74;
+  --pp-track: #8c7c76;
   --pp-on: var(--pp-accent);
   --pp-on-knob: var(--pp-on-accent);
   --pp-focus: rgb(255 255 255 / 0.9);
+  /* The band (the toolbar icon's orange) and the ink on it, in both schemes: ink on orange is 7.12:1. */
+  --pp-band: #ff895e;
+  --pp-ink: #241c21;
   --pp-fast: 100ms;
   --pp-ui: 140ms;
   --pp-ease-out: cubic-bezier(0.2, 0, 0, 1);
   --pp-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* Light: the lime fill with ink text still works, but a thin lime part on white is about 1.1:1,
-   so the switch and the focus ring use ink here. */
+/* Light: paper under the band, ink text, and the switch's on track and the focus ring in ink. */
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --pp-page: #f4f4f5;
+    --pp-page: #faf9f4;
     --pp-card: #fff;
-    --pp-well: #f4f4f5;
-    --pp-line: rgba(14, 14, 16, 0.1);
-    --pp-line-strong: rgba(14, 14, 16, 0.22);
-    --pp-field-edge: #8a8a93;
-    --pp-text: #0e0e10;
-    --pp-text-2: #3f3f46;
-    --pp-text-3: #52525b;
+    --pp-well: #faf9f4;
+    --pp-line: rgba(36, 28, 33, 0.1);
+    --pp-line-strong: rgba(36, 28, 33, 0.22);
+    --pp-field-edge: #857570;
+    --pp-text: #241c21;
+    --pp-text-2: #663d33;
+    --pp-text-3: #6e5a52;
     --pp-ok: #15803d;
     --pp-bad: #b91c1c;
-    --pp-track: #8a8a93;
-    --pp-on: #0b0d00;
-    --pp-on-knob: var(--pp-accent);
-    --pp-focus: #0b0d00;
+    --pp-accent: #241c21;
+    --pp-on-accent: #faf9f4;
+    --pp-track: #857570;
+    --pp-focus: #241c21;
   }
 }
 
@@ -63,7 +66,7 @@ body {
 body {
   width: 320px;
   color: var(--pp-text);
-  font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 13px/1.45 system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -76,14 +79,22 @@ h2 {
 .pp {
   display: grid;
   gap: 8px;
-  padding: 12px;
+  padding: 0 0 12px;
+}
+
+.pp-card,
+.pp-quiet,
+.pp-foot {
+  margin: 0 12px;
 }
 
 .pp-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 2px 2px 4px;
+  padding: 14px 14px 8px;
+  margin-bottom: -8px;
+  background: var(--pp-band);
 }
 
 .pp-mark {
@@ -92,8 +103,9 @@ h2 {
 }
 
 .pp-title {
-  font-size: 14px;
-  font-weight: 600;
+  color: var(--pp-ink);
+  font-size: 16px;
+  font-weight: 800;
   line-height: 1.25;
 }
 
@@ -105,7 +117,9 @@ h2 {
 }
 
 .pp-top {
-  padding: 0 2px 4px;
+  /* The tear: half-holes of the page colour along the band's bottom edge. */
+  padding: 6px 14px 22px;
+  background: radial-gradient(circle at 9px 100%, var(--pp-page) 4.5px, #0000 5px) 0 100% / 18px 9px repeat-x, var(--pp-band);
 }
 
 /* One card for the settings, the groups split by a hairline. */
@@ -115,40 +129,47 @@ h2 {
   padding: 12px;
   background: var(--pp-card);
   border: 1px solid var(--pp-line);
-  border-radius: 12px;
+  border-radius: 8px;
+}
+
+/* On paper the card needs a firm edge to read as a card. */
+@media (prefers-color-scheme: light) {
+  .pp-card {
+    border: 2px solid var(--pp-text);
+  }
 }
 
 .pp-status {
-  color: var(--pp-text-2);
+  color: var(--pp-ink);
 }
 
 .pp-status[data-tone="bad"] {
-  color: var(--pp-bad);
+  color: #6b1a1a;
 }
 
+/* Clip: an ink stub with notched ends, on the band in both schemes. */
 .pp-primary {
-  height: 40px;
-  padding: 0 14px;
+  height: 44px;
+  padding: 0 24px;
   border: 1px solid transparent;
-  border-radius: 9px;
-  background: var(--pp-accent);
-  color: var(--pp-on-accent);
+  border-radius: 6px;
+  background: var(--pp-ink);
+  color: #faf9f4;
+  mask: radial-gradient(7px at 0, #0000 98%, #000) 0 / 51% no-repeat, radial-gradient(7px at 100%, #0000 98%, #000) 100% / 51% no-repeat;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
   transition: filter var(--pp-ui) var(--pp-ease-standard), transform var(--pp-ui) var(--pp-ease-standard);
 }
 
-/* Lime on a light page is about 1.1:1: a hairline gives the button its edge. This comes after
-   .pp-primary, whose border shorthand would otherwise reset the colour. */
-@media (prefers-color-scheme: light) {
-  .pp-primary {
-    border-color: var(--pp-line-strong);
-  }
+.pp-primary:hover {
+  filter: brightness(1.6);
 }
 
-.pp-primary:hover {
-  filter: brightness(0.92);
+/* The notches clip an outer ring: this one is drawn inside. */
+.pp-primary:focus-visible {
+  outline-color: #faf9f4;
+  outline-offset: -5px;
 }
 
 .pp-primary:active {
@@ -267,7 +288,9 @@ label[for="all"] {
 }
 
 .pp-quiet {
-  padding: 2px 4px 0;
+  /* A dotted perforation between the settings and the small print. */
+  padding: 10px 4px 0;
+  border-top: 2px dotted var(--pp-track);
 }
 
 .pp-foot {
