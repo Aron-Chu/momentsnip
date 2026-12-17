@@ -101,29 +101,29 @@ export interface Palette {
 }
 
 /**
- * Every meaningful mark is at least 3:1 on the bar ground rgb(14 14 16). Lime (the one accent, --sc-accent)
- * means "selected"; everything else is a neutral grey. Only the hatch means "not loaded": tick colour never
- * depends on what is buffered.
+ * Every meaningful mark is at least 3:1 on the bar's warm ink ground (rgb(36 28 33), and the glass of it over a
+ * white page). Lime (the one accent, --sc-accent) means "selected"; everything else is a warm grey. Only the hatch
+ * means "not loaded": tick colour never depends on what is buffered.
  */
 export const DARK: Palette = {
   forced: false,
   lit: '#e8ff5a',
-  dim: '#74747e',
-  hatch: 'rgba(161,161,170,.22)',
+  dim: '#8a7a74',
+  hatch: 'rgba(185,170,161,.22)',
   wash: 'rgba(232,255,90,.08)',
   edge: '#e8ff5a',
-  mark: '#a1a1aa',
-  chapter: '#e4e4e7',
-  play: '#fafafa',
-  needle: '#b4b4bc',
-  label: '#9a9aa4',
+  mark: '#b9aaa1',
+  chapter: '#e9e0da',
+  play: '#faf9f4',
+  needle: '#c4b5ac',
+  label: '#b9aaa1',
   track: 'rgba(255,255,255,.12)',
-  loaded: '#71717a',
-  played: '#a1a1aa',
+  loaded: '#8c7c76',
+  played: '#b9aaa1',
   sel: '#e8ff5a',
-  bracket: '#fafafa',
-  chipBg: '#1f1f23',
-  chipText: '#fafafa',
+  bracket: '#faf9f4',
+  chipBg: '#2f262b',
+  chipText: '#faf9f4',
 };
 
 /** Forced colours: system colours read from probe elements (the canvas is not adjusted by the browser). */

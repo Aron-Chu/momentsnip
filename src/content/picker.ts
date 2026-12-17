@@ -29,8 +29,8 @@ const HINT_DELAY_MS = 100;
 const PAGE_ESC = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),dialog,[role=dialog],[role=alertdialog]';
 
 const HINT_CSS =
-  ':host{all:initial}.h{all:initial;display:block;margin:auto;width:fit-content;box-sizing:border-box;max-width:420px;padding:8px 14px;border-radius:999px;pointer-events:none;' +
-  `${GLASS};color:#fafafa;` +
+  ':host{all:initial}.h{all:initial;display:block;margin:auto;width:fit-content;box-sizing:border-box;max-width:420px;padding:8px 14px;border-radius:6px;pointer-events:none;' +
+  `${GLASS};color:#faf9f4;` +
   'font:500 13px/1.35 system-ui,sans-serif;box-shadow:0 8px 24px rgb(0 0 0/.45)}' +
   `@media (prefers-reduced-transparency:reduce){.h{${GLASS_SOLID}}}` +
   '@media (forced-colors:active){.h{border-color:ButtonText;background:Canvas;color:CanvasText}}';

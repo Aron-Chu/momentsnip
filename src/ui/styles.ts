@@ -1,14 +1,17 @@
 /**
- * CSS for the bar's closed shadow root. Tokens: DESIGN §2 (smoked glass, one lime accent).
+ * CSS for the bar's closed shadow root. Tokens: DESIGN §2 (warm ink glass, one lime accent).
  * The tokens live on `.L` (the root inside the shadow), not `:host`, because page
  * rules aimed at the host element win over `:host` and could repaint us.
  *
  * The CSS string ships as written, so its notes live here (DESIGN §8 budgets):
- * - Material: over the video the bar is smoked glass, lighter by the ruler and denser behind the actions, with
- *   the backdrop blurred and mostly greyed so the page's colours don't tint the text. Docked below the player
- *   (over page content), with reduced transparency, or without backdrop-filter it is solid.
+ * - Material: over the video the bar is one flat warm ink glass, with the backdrop blurred and fully greyed so
+ *   the page's colours don't tint the text. Docked below the player (over page content), with reduced
+ *   transparency, or without backdrop-filter it is solid.
+ * - Save is a lime ticket stub: notched ends (a mask), so its focus ring is drawn inside, where the mask keeps
+ *   it; in forced colours the mask goes and the ring is outside again. Dotted perforations mark off the length
+ *   readout and the saved line.
  * - Control row: the arrangement depends only on the bar's own width (container queries), never on content or
- *   state. Wide (>= 720): one line, Play and the times at the start, mode, Save and Close/Cancel at the end.
+ *   state. Wide (>= 720): one line, Play and the mode at the start, the times, Save and Close/Cancel at the end.
  *   Compact (default): the times on a line of their own, then Play ... mode, Save, Close. Narrow (< 480): Save
  *   on a line of its own. The mode chip is the only flexible item and truncates; Save and the Close/Cancel slot
  *   have fixed widths, so nothing moves between states.
@@ -20,23 +23,23 @@
  * - Busy is also aria-disabled (DESIGN §7), but Save's label is then the progress readout: full opacity.
  *   Progress is a 3 px lime bar under the label, so the label never sits on lime.
  * - A notice's primary action is the one lime action; Save goes quiet until the notice is gone.
- * - Saved toast: in the message row, in place of the rights line; one line where it fits (the file name
- *   truncates), flowing text under 480. A download Chrome confirmed gets the green check, a page download
+ * - Saved toast: in the message row, in place of the rights line, under a dotted perforation; one line
+ *   where it fits (the file name truncates), flowing text under 480. The row is always tall enough for
+ *   the perforation, so the bar keeps its height when the toast comes and goes. A download Chrome confirmed gets the green check, a page download
  *   only the neutral arrow.
  * - Stops: one compact row (mark, sentence, Close), at most 480 px wide (place() sets the width).
  */
 
-/** Smoked glass: lighter by the ruler, denser behind the actions; the backdrop blurred and mostly grey. */
-const SMOKE =
-  'background:linear-gradient(rgb(22 22 23/.88) 30%,rgb(13 13 14/.93) 70%);-webkit-backdrop-filter:blur(18px) grayscale(.75);backdrop-filter:blur(18px) grayscale(.75)';
+/** Warm ink glass: one flat ground; the backdrop blurred and fully grey. */
+const SMOKE = 'background:rgb(36 28 33/.91);-webkit-backdrop-filter:blur(20px) grayscale(1);backdrop-filter:blur(20px) grayscale(1)';
 /** The same ground, opaque. */
 const SOLID = 'background:var(--sc-solid);-webkit-backdrop-filter:none;backdrop-filter:none';
 
 export const CSS = `
 :host{all:initial}
 .L{all:initial;position:absolute;inset:0;pointer-events:none;direction:ltr;
---sc-accent:#e8ff5a;--sc-on-accent:#0b0d00;--sc-toast:#1a1a1d;--sc-solid:#111112;--sc-border:rgb(255 255 255/.14);--sc-border-hi:rgb(255 255 255/.28);
---sc-text:#fafafa;--sc-text-2:#a1a1aa;--sc-text-3:#9a9aa4;--sc-ok:#22c55e;--sc-warn:#fdba74;--sc-danger:#f87171;
+--sc-accent:#e8ff5a;--sc-on-accent:#0b0d00;--sc-toast:#2f262b;--sc-solid:#241c21;--sc-border:rgb(255 255 255/.14);--sc-border-hi:rgb(255 255 255/.28);
+--sc-text:#faf9f4;--sc-text-2:#d6c8bf;--sc-text-3:#b9aaa1;--sc-ok:#4ade80;--sc-warn:#fdba74;--sc-danger:#fb8c8c;
 
 --sc-focus:2px solid rgb(255 255 255/.9);
 --sc-ui:140ms;
@@ -50,7 +53,7 @@ button:focus-visible{outline:var(--sc-focus);outline-offset:2px}
 @keyframes fade{from{opacity:0}}
 .bar{position:absolute;left:8px;top:8px;width:min(960px,calc(100% - 16px));pointer-events:auto;display:flex;flex-direction:column;gap:4px;container-type:inline-size;
 padding:8px 12px 10px;border-radius:14px;${SMOKE};border:1px solid rgb(255 255 255/.1);
-box-shadow:inset 0 1px 0 rgb(255 255 255/.07),0 12px 26px -16px rgb(0 0 0/.75),0 2px 8px rgb(0 0 0/.25);animation:in 180ms cubic-bezier(.2,0,0,1) both}
+box-shadow:0 12px 26px -16px rgb(0 0 0/.75),0 2px 8px rgb(0 0 0/.25);animation:in 180ms cubic-bezier(.2,0,0,1) both}
 .bar.below{${SOLID}}
 .bar.out{animation:out var(--sc-ui) cubic-bezier(.4,0,1,1) both}
 .bar.tight{max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px 8px 8px;scroll-padding-bottom:64px}
@@ -76,7 +79,7 @@ background:var(--sc-toast);border:1px solid var(--sc-border);animation:fade 180m
 .row::before{content:"";order:2;flex:0 0 100%;height:6px}
 .ro{order:1;flex:1 1 100%}.brand{order:3}.play{order:4}.qw{order:5}.save{order:6}.end{order:7}
 @container (width<480px){.row .save{order:8;flex:1 1 100%;margin:6px 0 0}}
-@container (width>=720px){.row{flex-wrap:nowrap}.row::before{display:none}.row>*{order:0}.brand{order:-2}.play{order:-1}.ro{flex:none;margin-left:4px}.row::after{order:-3}}
+@container (width>=720px){.row{flex-wrap:nowrap}.row::before{display:none}.row>*{order:0}.brand{order:-2}.play{order:-1}.ro{flex:none;margin-left:4px}.row .qw{order:-1;justify-content:start}.row::after{order:-3}}
 .bar.tight .brand{display:none}
 .bar.tight .row>*,.bar.tight .row::after{position:sticky;bottom:8px;z-index:2}
 .bar.tight .row::after{content:"";order:3;align-self:stretch;width:calc(100% + 16px);margin:-6px calc(-100% - 8px) -8px -8px;bottom:0;z-index:1;background:var(--sc-solid);border-top:1px solid var(--sc-border)}
@@ -87,7 +90,7 @@ background:var(--sc-toast);border:1px solid var(--sc-border);animation:fade 180m
 .ro span{display:inline-flex;align-items:baseline;gap:5px}
 .ro i{font-style:normal;font-size:12px;color:var(--sc-text-3)}
 .ro bdi{font-weight:600;color:var(--sc-text-2);transition:color var(--sc-ui) cubic-bezier(.2,0,0,1)}
-.ro .len{margin-left:2px;padding-left:12px;border-left:1px solid var(--sc-border)}
+.ro .len{margin-left:2px;padding-left:12px;border-left:2px dotted var(--sc-border-hi)}
 .ro .len bdi{font-size:15px;color:var(--sc-text)}.ro bdi.hot{color:var(--sc-text)}
 .ro .bad bdi{color:var(--sc-warn)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:none;height:34px;padding:0 14px;border-radius:9px;
@@ -115,11 +118,11 @@ border:1px solid var(--sc-border);box-shadow:0 8px 24px rgb(0 0 0/.5);animation:
 .menu button{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 10px;border-radius:7px;font-size:13px;white-space:nowrap;color:var(--sc-text)}
 .menu button:hover,.menu button:focus-visible{background:rgba(255,255,255,.08);outline-offset:-2px}
 .menu button svg{visibility:hidden}.menu button[aria-checked=true] svg{visibility:visible}
-.pri{position:relative;isolation:isolate;overflow:hidden;min-width:112px;background:var(--sc-accent);color:var(--sc-on-accent);font-variant-numeric:tabular-nums}
+.pri{position:relative;isolation:isolate;overflow:hidden;min-width:120px;border-radius:6px;mask:radial-gradient(6px at 0,#0000 98%,#000) 0/51% no-repeat,radial-gradient(6px at 100%,#0000 98%,#000) 100%/51% no-repeat;background:var(--sc-accent);color:var(--sc-on-accent);font-variant-numeric:tabular-nums}
 .save{display:inline-grid;grid-template-areas:"a";place-items:center}
 .save>.lbl,.save>.sz{grid-area:a}
 .sz,.szc{visibility:hidden}.sz::before,.szc::before{content:attr(data-a)}
-.pri:hover{filter:brightness(.92)}
+.pri:hover{filter:brightness(.92)}.pri:focus-visible{outline-color:var(--sc-on-accent);outline-offset:-5px}
 .pri[aria-disabled=true]{opacity:.45;cursor:not-allowed;filter:none}
 .pri[aria-busy=true]{opacity:1;background:#2a2d18;color:#f4f6dc;cursor:progress;filter:none}
 .pri .fill{position:absolute;inset:auto 0 0 0;height:3px;z-index:-1;background:var(--sc-accent);transform-origin:0 0;transform:scaleX(var(--p,0));transition:transform 180ms linear}
@@ -128,7 +131,7 @@ border:1px solid var(--sc-border);box-shadow:0 8px 24px rgb(0 0 0/.5);animation:
 .end{display:inline-grid;flex:none}
 .end>*{grid-area:1/1}
 .end .close{justify-self:end}
-.msgrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:24px;line-height:1.4}
+.msgrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:28px;line-height:1.4}
 .msg{flex:1 1 200px;min-width:0;margin:0;font-size:12px;line-height:1.4;color:var(--sc-text-3)}
 .msg[data-tone=info]{color:var(--sc-text-2)}
 .msg[data-tone=warn]{color:var(--sc-warn);font-weight:600}
@@ -138,7 +141,7 @@ border:1px solid var(--sc-border);box-shadow:0 8px 24px rgb(0 0 0/.5);animation:
 .act:hover{color:var(--sc-text);text-decoration-color:currentColor}
 .act.primary{min-height:30px;padding:0 12px;border-radius:8px;background:var(--sc-accent);color:var(--sc-on-accent);text-decoration:none}
 .act.primary:hover{color:var(--sc-on-accent);filter:brightness(.92)}
-.toast{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;flex:1 1 100%;min-width:0;font-size:12px;color:#e4e4e7;animation:fade 180ms cubic-bezier(.2,0,0,1) both}
+.toast{border-top:2px dotted var(--sc-border);padding-top:2px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;flex:1 1 100%;min-width:0;font-size:12px;color:#ece4df;animation:fade 180ms cubic-bezier(.2,0,0,1) both}
 .ti{display:flex;flex:none;color:var(--sc-text-2)}
 .toast[data-done] .ti{color:var(--sc-ok)}
 .toast .tt{display:flex;flex:1 1 12em;min-width:0;white-space:pre}
@@ -165,9 +168,9 @@ border:1px solid var(--sc-border);box-shadow:0 8px 24px rgb(0 0 0/.5);animation:
 .bar{background:Canvas;border-color:CanvasText;-webkit-backdrop-filter:none;backdrop-filter:none}
 .h i{forced-color-adjust:none;background:Highlight;box-shadow:0 0 0 1.5px Canvas}.h i::before,.h i::after{forced-color-adjust:none;background:Canvas}
 .h:focus i{outline-color:CanvasText}.tl.lock .h i{background:GrayText}
-.pri,.act.primary{forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight}
+.pri,.act.primary{forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight;mask:none}
 .pri[aria-busy=true],.bar[data-kind=notice]:has(.act.primary) .save{background:Canvas;color:CanvasText;border-color:CanvasText}
-.pri:focus-visible,.act.primary:focus-visible{outline-color:CanvasText}
+.pri:focus-visible,.act.primary:focus-visible{outline-color:CanvasText;outline-offset:2px}
 .pri .fill{forced-color-adjust:none;background:Highlight}
 .chip,.menu,.whole,.toast .act{border-color:CanvasText}.chip::before{forced-color-adjust:none;background:CanvasText}
 .fc.a{color:CanvasText}.fc.b{color:GrayText}.fc.c{color:Highlight}.fc.d{color:Canvas}}
