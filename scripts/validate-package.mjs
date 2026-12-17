@@ -5,7 +5,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HANDOFF_MESSAGES, STORE_BLOCKED_HOSTS, handoffFor } from './build-config.mjs';
-import { storeTextProblems, validateBundles } from './package-rules.mjs';
+import { noticeProblems, storeTextProblems, validateBundles } from './package-rules.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const opt = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=').slice(1).join('=');
@@ -130,6 +130,10 @@ if (store) {
   const pages = Object.fromEntries(Object.entries(bundles).filter(([name]) => name.endsWith('.html')));
   problems.push(...storeTextProblems(catalog ?? {}, pages));
 }
+// The notice names the bundles that really carry the bundled library.
+const noticeFile = join(dist, 'THIRD-PARTY-NOTICES.txt');
+if (!existsSync(noticeFile)) fail('THIRD-PARTY-NOTICES.txt is missing');
+else problems.push(...noticeProblems(await readFile(noticeFile, 'utf8'), bundles));
 notes.push(...scan.notes);
 
 console.log(`validate-package: ${dist} (${files.length} files)`);

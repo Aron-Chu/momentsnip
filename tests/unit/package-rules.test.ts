@@ -157,3 +157,28 @@ describe('text in the store build', () => {
     ]);
   });
 });
+
+describe('third-party notices', () => {
+  const notice = (rules as unknown as { noticeProblems(n: string, b: Record<string, string>): string[] }).noticeProblems;
+  const bundles = { 'content/engine.js': 'var x="mediabunny:workerUrl"', 'offscreen/offscreen.js': 'f()', 'offscreen/offscreen.html': '<script src="../content/engine.js">' };
+
+  it('passes when the notice names exactly the bundles with Mediabunny', () => {
+    expect(notice('bundled into content/engine.js only; offscreen/offscreen.html loads it', bundles)).toEqual([]);
+  });
+
+  it('fails a named bundle without it, and a bundle with it that is not named', () => {
+    expect(notice('bundled into content/engine.js and offscreen/offscreen.js', bundles)).toEqual([
+      'THIRD-PARTY-NOTICES.txt names offscreen/offscreen.js, which has no Mediabunny code',
+    ]);
+    expect(notice('bundled into offscreen/offscreen.js', bundles)).toEqual([
+      'THIRD-PARTY-NOTICES.txt names offscreen/offscreen.js, which has no Mediabunny code',
+      'content/engine.js has Mediabunny code that THIRD-PARTY-NOTICES.txt does not name',
+    ]);
+  });
+
+  it('matches the shipped notice against a store-like dist', async () => {
+    const { readFileSync } = await import('node:fs');
+    const text = readFileSync(new URL('../../static/THIRD-PARTY-NOTICES.txt', import.meta.url), 'utf8');
+    expect(notice(text, bundles)).toEqual([]);
+  });
+});

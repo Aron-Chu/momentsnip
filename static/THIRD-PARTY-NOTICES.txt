@@ -11,9 +11,10 @@ Source:   https://github.com/Vanilagy/mediabunny (npm package "mediabunny", vers
 Homepage: https://mediabunny.dev/
 
 Momentsnip uses Mediabunny unmodified. Its code is bundled into content/engine.js
-(and, where used, offscreen/offscreen.js). The Source Code Form of the exact
-version used is available from the repository above and in the
-npm package "mediabunny@1.66.4", which ships its src/ folder.
+only. The offscreen page (offscreen/offscreen.html) loads that same file; it
+holds no copy of its own. The Source Code Form of the exact version used is
+available from the repository above and in the npm package
+"mediabunny@1.66.4", which ships its src/ folder.
 
 The full license text is in the LICENSE file of that repository and npm
 package, and at https://mozilla.org/MPL/2.0/ .

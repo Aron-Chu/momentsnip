@@ -155,3 +155,13 @@ export function storeTextProblems(catalog, pages) {
   }
   return out;
 }
+
+/** THIRD-PARTY-NOTICES.txt must name exactly the bundles (`*.js` in `bundles`) that contain Mediabunny. */
+export function noticeProblems(notice, bundles) {
+  const named = new Set(notice.match(/\b[\w-]+(?:\/[\w-]+)*\.js\b/g) ?? []);
+  const carry = Object.keys(bundles).filter((n) => n.endsWith('.js') && /mediabunny/i.test(bundles[n]));
+  return [
+    ...[...named].filter((n) => !carry.includes(n)).map((n) => `THIRD-PARTY-NOTICES.txt names ${n}, which has no Mediabunny code`),
+    ...carry.filter((n) => !named.has(n)).map((n) => `${n} has Mediabunny code that THIRD-PARTY-NOTICES.txt does not name`),
+  ];
+}
