@@ -173,6 +173,9 @@ test('the toolbar has no popup and Chrome Options opens the access and shortcut 
   await expect(sw).toHaveAttribute('aria-checked', 'false');
   await expect(page.locator('#rights')).toHaveText('Only clip video you have the right to use.');
   await expect(page.locator('#all-summary')).toContainText('all sites and downloads');
+  await expect(page.locator('#all-summary')).toBeVisible();
+  await expect(page.locator('#all-summary')).toContainText('To find video sources, Momentsnip temporarily saves media addresses in this browser.');
+  await expect(page.locator('#all-hint')).toBeHidden();
   await page.locator('#access-label').click();
   await expect(page.locator('#all-hint')).toContainText('read and change all your data');
   const shortcut = page.locator('#shortcut');

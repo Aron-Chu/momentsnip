@@ -506,11 +506,11 @@
     "description": "Popup help for popupShortcutHelp."
   },
   "popupGrantOff": {
-    "message": "Add a Clip button on hover. Requires access to all sites and downloads.",
+    "message": "Show Clip on hover. To find video sources, Momentsnip temporarily saves media addresses in this browser. Requires access to all sites and downloads.",
     "description": "Popup help for popupGrantOff."
   },
   "popupGrantOn": {
-    "message": "Access to all sites and downloads is on. Reload open video pages to see the Clip button.",
+    "message": "Access to all sites and downloads is on. To find video sources, Momentsnip temporarily saves media addresses in this browser. Reload open video pages to see Clip.",
     "description": "Options page."
   },
   "popupAccessOff": {

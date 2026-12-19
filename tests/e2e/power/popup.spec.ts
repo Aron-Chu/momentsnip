@@ -56,6 +56,9 @@ async function setSiteAccess(access: 'ON_CLICK' | 'ON_ALL_SITES'): Promise<void>
 test('the settings tab shows "Work on all sites" on, and a refused removal leaves it on and says so', async () => {
   const popup = await openPopup();
   await expect(allSitesSwitch(popup)).toHaveAttribute('aria-checked', 'true');
+  await expect(popup.locator('#all-summary')).toBeVisible();
+  await expect(popup.locator('#all-summary')).toContainText('To find video sources, Momentsnip temporarily saves media addresses in this browser.');
+  await expect(popup.locator('#all-hint')).toBeHidden();
 
   // The switch’s Off path calls chrome.permissions.remove with exactly these; required ones are refused here.
   const removed = await popup.evaluate(() =>

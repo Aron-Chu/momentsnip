@@ -622,6 +622,8 @@ ${t(record ? 'modeRecordHint' : 'modeFastHint', formatDuration(m.range.end - m.r
     const issue = lengthIssue(m.range);
     if (s.kind === 'notice') {
       text = s.message;
+      // Record instead starts immediately, without the ready-state quality tip.
+      if (m.highResolution && s.actions.some((a) => a.id === 'record-instead')) text += ' ' + t('recordQualityHint');
       tone = s.tone;
     } else if (s.kind === 'recording') {
       text = t('recordingHint');
@@ -645,6 +647,7 @@ ${t(record ? 'modeRecordHint' : 'modeFastHint', formatDuration(m.range.end - m.r
         b.type = 'button';
         b.className = a.primary ? 'act primary' : 'act';
         b.dataset.id = a.id;
+        if (a.id === 'record-instead') b.setAttribute('aria-describedby', 'pc-msg');
         b.textContent = a.label;
         return b;
       }),

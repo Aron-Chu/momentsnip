@@ -150,6 +150,20 @@ describe('createClipBar', () => {
     expect(cb.onPlaySelection).toHaveBeenCalledTimes(1);
   });
 
+  it('warns before Record instead starts a high-resolution take, even in fast copy mode', () => {
+    const { bar, $ } = open({ highResolution: true, mode: 'fast' });
+    bar.update({ state: { kind: 'notice', tone: 'warn', message: 'Copy failed.',
+      actions: [{ id: 'record-instead', label: 'Record instead' }] } });
+    const button = $('[data-id="record-instead"]');
+    expect(button.getAttribute('aria-describedby')).toBe('pc-msg');
+    expect($('#pc-msg').textContent).toBe('Copy failed. ' + t('recordQualityHint'));
+    bar.update({ highResolution: false });
+    expect($('#pc-msg').textContent).toBe('Copy failed.');
+    expect($('[data-id="record-instead"]')).toBe(button);
+    bar.update({ highResolution: true });
+    expect($('#pc-msg').textContent).toBe('Copy failed. ' + t('recordQualityHint'));
+  });
+
   it('offers the player quality tip only for high-resolution recording, without hiding rights or errors', () => {
     const { bar, $ } = open({ highResolution: true, mode: 'fast' });
     const message = () => $('#pc-msg').textContent;
