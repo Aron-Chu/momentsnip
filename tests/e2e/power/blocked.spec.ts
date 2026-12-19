@@ -19,7 +19,7 @@ let ext: string;
 test.beforeAll(async () => {
   server = await startFixtureServer();
   embed = await startFixtureServer();
-  // /hop/<host:port>/<file> answers 302 to http://<host:port>/media/<file>.
+  // Only the two local fixtures can be redirect targets.
   hops = http.createServer((req, res) => {
     if (req.url === '/empty') return void res.writeHead(200, { 'Content-Type': 'text/html' }).end('<title>Allowed</title>');
     if (req.url === '/opaque') {
@@ -31,9 +31,10 @@ test.beforeAll(async () => {
       res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
       return void res.end(`<iframe width="900" height="700" src="${src}"></iframe>`);
     }
-    const m = /^\/hop\/([a-z0-9.:-]+)\/([\w.-]+)$/i.exec(req.url ?? '');
-    if (!m) return void res.writeHead(404).end();
-    res.writeHead(302, { Location: `http://${m[1]}/media/${m[2]}`, 'Access-Control-Allow-Origin': '*' }).end();
+    const target = req.url === '/hop/source/faststart.mp4' ? server
+      : req.url === '/hop/embed/faststart.mp4' ? embed : undefined;
+    if (!target) return void res.writeHead(404).end();
+    res.writeHead(302, { Location: `${target.url}/media/faststart.mp4`, 'Access-Control-Allow-Origin': '*' }).end();
   });
   await new Promise<void>((ok) => hops.listen(0, '127.0.0.1', ok));
   hopUrl = `127.0.0.1:${(hops.address() as AddressInfo).port}`;
@@ -169,11 +170,15 @@ test('an allowed player under a blocked middle frame stays excluded across histo
 });
 
 test('the registry keeps no blocked media address and nothing a blocked address redirects to; the allowed playlist beside them is kept', async () => {
+  const unknown = await fetch(`http://${hopUrl}/hop/example.invalid/faststart.mp4`, { redirect: 'manual' });
+  expect(unknown.status).toBe(404);
+  expect(unknown.headers.has('location')).toBe(false);
+
   // A blocked playlist played by an allowed page.
   const blockedMedia = await open(`${server.url}/pages/hls.html?playlist=${encodeURIComponent(`${blockedOrigin(server)}/media/hls-fmp4/index.m3u8`)}`);
   const blockedMediaTab = await tabIdOf(session.worker, blockedMedia.url());
   // An allowed MP4 reached through a redirect from a blocked address (the hop server answers on both names).
-  const hop = `http://blocked.localhost:${hopUrl.split(':')[1]}/hop/${new URL(server.url).host}/`;
+  const hop = `http://blocked.localhost:${hopUrl.split(':')[1]}/hop/source/`;
   const fromBlocked = await open(`${server.url}/pages/mp4.html?media=${encodeURIComponent(hop)}`);
   const fromBlockedTab = await tabIdOf(session.worker, fromBlocked.url());
 
@@ -189,7 +194,7 @@ test('the registry keeps no blocked media address and nothing a blocked address 
   const control = await open(`${server.url}/pages/hls.html`);
   const controlTab = await tabIdOf(session.worker, control.url());
   await expect.poll(() => mirrored(controlTab)).toEqual([`${server.url}/media/hls-fmp4/index.m3u8`]);
-  const allowedHop = await open(`${server.url}/pages/mp4.html?media=${encodeURIComponent(`http://${hopUrl}/hop/${new URL(embed.url).host}/`)}`);
+  const allowedHop = await open(`${server.url}/pages/mp4.html?media=${encodeURIComponent(`http://${hopUrl}/hop/embed/`)}`);
   const allowedHopTab = await tabIdOf(session.worker, allowedHop.url());
   await expect.poll(() => mirrored(allowedHopTab)).toEqual([`${embed.url}/media/faststart.mp4`]);
 
