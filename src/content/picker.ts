@@ -9,7 +9,7 @@
  * The exported functions take their deps, so the demo page drives the same code
  * without extension APIs.
  */
-import { LIMITS, type ContentReplies, type StopReason, type ToContent, type ToWorker } from '../shared/contracts';
+import { isBlockedHost, LIMITS, type ContentReplies, type StopReason, type ToContent, type ToWorker } from '../shared/contracts';
 import { t } from '../shared/i18n';
 import { createClipBar } from '../ui/bar';
 import { createPill, GLASS, GLASS_SOLID, mountHost, type Pill } from '../ui/pill';
@@ -20,12 +20,12 @@ import { findVideos, matchBySrc, trackRect } from './videos';
 const GUARD = Symbol.for('momentsnip.picker');
 /** boot.js leaves the video whose Clip pill was clicked here: both run in this frame's one isolated world. */
 const CLICKED = Symbol.for('momentsnip.clicked');
-/** How long the "no video" sentence stays (DESIGN §4: 6 s default toast). */
+/** How long the "no video" sentence stays (DESIGN Â§4: 6 s default toast). */
 const NOTICE_MS = 6000;
 /** Let the live region exist empty for a moment, so screen readers announce the sentence. */
 const HINT_DELAY_MS = 100;
 
-/** Esc typed here belongs to the page (DESIGN §6: never from page inputs or dialogs). */
+/** Esc typed here belongs to the page (DESIGN Â§6: never from page inputs or dialogs). */
 const PAGE_ESC = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),dialog,[role=dialog],[role=alertdialog]';
 
 const HINT_CSS =
@@ -43,10 +43,6 @@ let extDeps: ControllerDeps | null = null;
 /** One set of deps per frame, so the engine is injected once. */
 const frameDeps = (): ControllerDeps => (extDeps ??= chromeDeps());
 let dismissNotice: (() => void) | null = null;
-/** Bumped by each activation and notice: a notice still waiting for the worker shows only if it is the last. */
-let noticeTurn = 0;
-/** A notice is waiting for the worker's status before it shows. */
-let noticePending = false;
 /** This copy of picker.js has its message listener on (an extension content script, not the demo page). */
 let listening = false;
 
@@ -57,7 +53,7 @@ let listening = false;
 function releaseWhenIdle(): void {
   if (!listening) return;
   queueMicrotask(() => {
-    if (!listening || currentController() || cancelPicking || dismissNotice || noticePending) return;
+    if (!listening || currentController() || cancelPicking || dismissNotice) return;
     listening = false;
     chrome.runtime.onMessage.removeListener(onMessage);
     delete (globalThis as unknown as Record<symbol, boolean>)[GUARD];
@@ -166,7 +162,7 @@ function startPicking(
     const path = e.composedPath();
     if (!pills.some((p) => path.includes(p.el))) end();
   };
-  // Esc is consumed only while the picker is active (DESIGN §6).
+  // Esc is consumed only while the picker is active (DESIGN Â§6).
   const ac = new AbortController();
   const options = { capture: true, signal: ac.signal };
   // A disappearing choice invalidates the numbering. An unfinished frame
@@ -207,11 +203,9 @@ export function activatePicker(
   clicked?: HTMLVideoElement,
 ): ContentReplies['pc/activate'] {
   dismissNotice?.();
-  noticeTurn++;
-  noticePending = false; // a notice still waiting is out of date now
   const { eligible, tooSmall } = findVideos(doc);
   const byUrl = srcUrl ? matchBySrc(eligible, srcUrl) : [];
-  const match = (clicked && eligible.includes(clicked) ? clicked : null) ?? (byUrl.length === 1 ? byUrl[0]! : null);
+  const match = clicked && eligible.includes(clicked) ? clicked : byUrl.length === 1 ? byUrl[0] : undefined;
   // Several players of the one URL: only they get pills, and the user picks.
   const choices = byUrl.length > 1 ? byUrl : eligible;
   const bar = currentController();
@@ -236,37 +230,40 @@ export function activatePicker(
 }
 
 /** A visible frame big enough to hold a clippable video, whose document this frame cannot reach. */
-function hasUnreachableVideoFrame(doc: Document): boolean {
-  for (const f of doc.querySelectorAll<HTMLIFrameElement>('iframe, frame')) {
+function hasUnreachableVideoFrame(frames: HTMLIFrameElement[]): boolean {
+  return frames.some((f) => {
     const r = f.getBoundingClientRect();
-    if (r.width < LIMITS.minVideoWidth || r.height < LIMITS.minVideoHeight) continue;
+    if (r.width < LIMITS.minVideoWidth || r.height < LIMITS.minVideoHeight) return false;
     try {
-      if (!f.contentDocument) return true;
+      return !f.contentDocument;
     } catch {
       return true;
     }
-  }
-  return false;
+  });
 }
 
 /**
- * Top frame only: no frame found a video. One short sentence in the bar's stop
- * layout, then it goes away. Too small wins (the video is there); "Work on all
- * sites" is suggested only when a big enough frame from another site might hold
- * the video; otherwise no video. `tooSmall` is the worker's count over every frame.
+ * A blocked frame gets a hard stop even with no playable video. Otherwise the
+ * top frame gets a temporary notice. A small video takes priority over
+ * suggesting all-sites access for a player in an inaccessible frame.
+ * `tooSmall` is the worker's count over every frame.
  */
-export async function showNoVideoNotice(doc: Document, deps: ControllerDeps, tooSmall = 0): Promise<void> {
+export async function showNoVideoNotice(doc: Document, deps: ControllerDeps, tooSmall = 0, blocked = false): Promise<void> {
   if (currentController()) return;
   dismissNotice?.();
-  const turn = ++noticeTurn;
   let reason: StopReason = 'no-video';
-  if (tooSmall > 0 || findVideos(doc).tooSmall > 0) reason = 'too-small';
-  else if (hasUnreachableVideoFrame(doc)) {
-    noticePending = true;
+  const frames: HTMLIFrameElement[] = [];
+  if (blocked) reason = 'blocked-host';
+  else if (tooSmall > 0 || findVideos(doc, frames).tooSmall > 0) reason = 'too-small';
+  else if (hasUnreachableVideoFrame(frames)) {
+    // Keep the listener until the reply. A newer activation cancels this notice.
+    const pending = () => { dismissNotice = null; };
+    dismissNotice = pending;
     const allSites = (await deps.status().catch(() => ({ allSites: false }))).allSites;
-    if (turn === noticeTurn) noticePending = false;
+    if (dismissNotice !== pending) return releaseWhenIdle();
+    pending();
     // An activation or another notice came while the worker answered: this notice is out of date.
-    if (turn !== noticeTurn || currentController()) return releaseWhenIdle();
+    if (currentController()) return releaseWhenIdle();
     if (!allSites) reason = 'needs-all-sites';
   }
   const win = doc.defaultView ?? window;
@@ -298,10 +295,10 @@ export async function showNoVideoNotice(doc: Document, deps: ControllerDeps, too
       onHeight: noop,
     },
   );
-  // No video: an off-screen rect docks the bar to the bottom of the viewport (DESIGN §3, rule 3).
+  // No video: an off-screen rect docks the bar to the bottom of the viewport (DESIGN Â§3, rule 3).
   bar.place(new DOMRectReadOnly(0, win.innerHeight + 1, 0, 0), { width: win.innerWidth, height: win.innerHeight });
-  // A self-dismissing toast; the single timer clears itself or is cleared on close.
-  const timer = win.setTimeout(() => dismiss(), NOTICE_MS);
+  // Hard stops stay on Close until dismissed. Only ordinary discovery notices time out.
+  const timer = blocked ? undefined : win.setTimeout(() => dismiss(), NOTICE_MS);
   const dismiss = (): void => {
     if (dismissNotice !== dismiss) return;
     dismissNotice = null;
@@ -310,6 +307,7 @@ export async function showNoVideoNotice(doc: Document, deps: ControllerDeps, too
     releaseWhenIdle();
   };
   dismissNotice = dismiss;
+  if (blocked) bar.focus();
 }
 
 type Responder = (reply: ContentReplies[keyof ContentReplies]) => void;
@@ -324,8 +322,22 @@ function takeClicked(): HTMLVideoElement | undefined {
 function onMessage(msg: unknown, sender: chrome.runtime.MessageSender, respond: Responder): boolean | undefined {
   if (sender.id !== chrome.runtime.id || !msg || typeof msg !== 'object') return undefined;
   const m = msg as ToContent;
+  // A disabled site must never offer player choices or suggest granting more access.
+  if ((m.type === 'pc/activate' || m.type === 'pc/notice') && isBlockedHost(frameDeps().hostname())) {
+    void showNoVideoNotice(document, frameDeps(), 0, true);
+    respond(m.type === 'pc/notice' ? { ok: true } : { videos: 0, tooSmall: 0 });
+    return undefined;
+  }
   switch (m.type) {
     case 'pc/count': {
+      // A complete single document needs one shadow-root walk and no second worker round trip.
+      // Keep exclusions on the normal refusal path and leave loading frames provisional.
+      if (m.single && document.readyState === 'complete' && !isBlockedHost(frameDeps().hostname())) {
+        endPicking();
+        respond({ ...activatePicker(document, frameDeps()), handled: true });
+        releaseWhenIdle();
+        return undefined;
+      }
       const counted = countVideos(document);
       // A document may still be parsing a player or waiting for an embedded one.
       if (document.readyState !== 'complete') counted.loading = true;
@@ -380,19 +392,17 @@ function onMessage(msg: unknown, sender: chrome.runtime.MessageSender, respond: 
       if (window === window.top && m.reason === 'no-video') {
         void showNoVideoNotice(document, frameDeps(), m.tooSmall);
       } else releaseWhenIdle();
-      respond({ ok: true });
-      return undefined;
-    case 'pc/ping':
-      respond({ ok: true });
-      return undefined;
+      break;
     case 'pc/cancel-picking':
       endPicking();
-      respond({ ok: true });
       releaseWhenIdle();
-      return undefined;
+      break;
+    case 'pc/ping':
+      break;
     default:
       return undefined;
   }
+  respond({ ok: true });
 }
 
 function install(): void {

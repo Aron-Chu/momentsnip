@@ -104,14 +104,12 @@ describe('bar tokens', () => {
     expect(ratio(over([255, 255, 255], 0.9, groundOverWhite), groundOverWhite)).toBeGreaterThanOrEqual(3);
   });
 
-  it('Save is a notched stub whose focus ring is drawn inside, in ink on lime; in forced colours the ring is outside again', () => {
-    expect(styles).toMatch(/\.pri\{[^}]*border-radius:6px;mask:radial-gradient\(6px at 0,#0000 98%,#000\) 0\/51% no-repeat,radial-gradient\(6px at 100%/);
-    // A mask clips an outer ring, so the ring sits 5 px inside the edge, in the label's ink.
-    expect(styles).toContain('.pri:focus-visible{outline-color:var(--sc-on-accent);outline-offset:-5px}');
-    expect(ratio(hex(sc['on-accent']!), hex(sc.accent!)), 'ring inside Save').toBeGreaterThanOrEqual(3);
-    // Forced colours paint Save in Highlight: the mask goes and the CanvasText ring goes back outside, on Canvas.
+  it('Save keeps the shared outer focus ring, including in forced colours', () => {
+    expect(styles).toMatch(/\.pri\{[^}]*background:var\(--sc-accent\);color:var\(--sc-on-accent\)/);
+    expect(styles).not.toMatch(/\.pri\{[^}]*mask:/);
+    expect(styles).toContain('button:focus-visible{outline:var(--sc-focus);outline-offset:2px}');
     const fc = styles.slice(styles.indexOf('@media (forced-colors:active)'));
-    expect(fc).toMatch(/\.pri,\.act\.primary\{[^}]*;mask:none\}/);
+    expect(fc).toMatch(/\.pri,\.act\.primary\{[^}]*background:Highlight;color:HighlightText/);
     expect(fc).toContain('.pri:focus-visible,.act.primary:focus-visible{outline-color:CanvasText;outline-offset:2px}');
   });
 
@@ -175,7 +173,7 @@ describe('popup tokens', () => {
     expect(pp(ppLight, 'focus')).toEqual(pp(ppLight, 'ink'));
   });
 
-  it('the band: the name, the status and the Clip stub read on orange in both schemes', () => {
+  it('the band: the name and toolbar instructions read on orange in both schemes', () => {
     // No light override: the band and its ink do not flip.
     expect(ppLight.band).toBe(ppDark.band);
     expect(ppLight.ink).toBe(ppDark.ink);
@@ -186,20 +184,12 @@ describe('popup tokens', () => {
     expect(rule('.pp-title', 'color')).toBe('var(--pp-ink)');
     expect(rule('.pp-status', 'color')).toBe('var(--pp-ink)');
     expect(ratio(ink, band), 'ink on the band').toBeGreaterThanOrEqual(4.5);
-    expect(ratio(hex(rule('.pp-status[data-tone="bad"]', 'color')), band), 'a refusal on the band').toBeGreaterThanOrEqual(4.5);
-    // The stub: ink against the band (a control's edge), its label on it, and its focus ring drawn inside.
-    expect(rule('.pp-primary', 'background')).toBe('var(--pp-ink)');
-    const label = hex(rule('.pp-primary', 'color'));
-    expect(ratio(ink, band), 'stub on the band').toBeGreaterThanOrEqual(3);
-    expect(ratio(label, ink), 'Clip label').toBeGreaterThanOrEqual(4.5);
-    expect(ratio(hex(rule('.pp-primary:focus-visible', 'outline-color')), ink), 'ring inside the stub').toBeGreaterThanOrEqual(3);
   });
-});
 
-describe('popup cascade', () => {
-  it('the notched Clip stub draws its focus ring inside, where the mask keeps it', () => {
-    expect(rule('.pp-primary', 'mask')).toMatch(/^radial-gradient\(7px at 0, #0000 98%, #000\) 0 \/ 51% no-repeat, radial-gradient\(7px at 100%/);
-    expect(rule('.pp-primary:focus-visible', 'outline-offset')).toBe('-5px');
+  it('keeps the settings switch reachable on a narrow page and both settings actions at least 44px tall', () => {
+    expect(rule('body', 'width')).toBe('min(100%, 512px)');
+    expect(rule('.pp-quiet button', 'min-height')).toBe('44px');
+    expect(rule('.pp-switch::before', 'inset')).toBe('-7px -6px');
   });
 });
 

@@ -69,7 +69,11 @@ for (const [key, allowed] of Object.entries(ALLOWED)) {
 for (const key of FORBIDDEN_KEYS) if (key in manifest) fail(`manifest must not declare "${key}"`);
 
 // Files the manifest points at
-const referenced = [manifest.background?.service_worker, manifest.action?.default_popup].filter(Boolean);
+if (!manifest.action || 'default_popup' in manifest.action) fail('toolbar action must route directly to the worker');
+if (manifest.options_ui?.page !== 'popup/popup.html' || manifest.options_ui.open_in_tab !== true) {
+  fail('settings must open in a separate extension tab');
+}
+const referenced = [manifest.background?.service_worker, manifest.options_ui?.page].filter(Boolean);
 for (const f of referenced) if (!existsSync(join(dist, f))) fail(`manifest references missing file ${f}`);
 
 // Icons: exact pixel sizes
@@ -129,6 +133,13 @@ problems.push(...scan.problems);
 if (store) {
   const pages = Object.fromEntries(Object.entries(bundles).filter(([name]) => name.endsWith('.html')));
   problems.push(...storeTextProblems(catalog ?? {}, pages));
+}
+// Include the repository's own license and attribution in the standalone archive.
+for (const name of ['LICENSE', 'NOTICE']) {
+  const source = await readFile(join(root, name));
+  const copy = join(dist, name);
+  if (!existsSync(copy)) fail(name + ' is missing');
+  else if (!source.equals(await readFile(copy))) fail(name + ' differs from the repository copy');
 }
 // The notice names the bundles that really carry the bundled library.
 const noticeFile = join(dist, 'THIRD-PARTY-NOTICES.txt');

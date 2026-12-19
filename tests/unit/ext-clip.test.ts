@@ -51,7 +51,7 @@ function makeChrome(b: Browser) {
         b.log.push(m.type === 'clip' ? `clip:${b.doc ? 'doc' : 'NO-DOC'}` : `${m.type}:${m.id ?? m.url}`);
       }),
     },
-    permissions: { contains: vi.fn(async () => true) },
+    permissions: { onRemoved: event(), contains: vi.fn(async () => true) },
     offscreen: {
       Reason: { BLOBS: 'BLOBS' },
       hasDocument: vi.fn(() =>
@@ -285,6 +285,82 @@ describe('heartbeat while the download is in flight', () => {
   });
 });
 
+describe('loss of optional access', () => {
+  afterEach(() => vi.useRealTimers());
+
+  async function revoke() {
+    chrome.permissions.contains.mockResolvedValue(false);
+    Reflect.deleteProperty(chrome, 'downloads');
+    await Promise.all(chrome.permissions.onRemoved.fire());
+    await flush();
+  }
+
+  it('ignores a stale grant that resolves after revocation', async () => {
+    let grant!: (ok: boolean) => void;
+    chrome.permissions.contains.mockImplementationOnce(() => new Promise((resolve) => { grant = resolve; }));
+    const { posted } = await save();
+    chrome.permissions.contains.mockResolvedValue(false);
+    await Promise.all(chrome.permissions.onRemoved.fire());
+    grant(true);
+    await flush();
+    expect(posted).toEqual([{ type: 'error', code: 'interrupted', message: 'noticeSaveUnconfirmed' }]);
+    expect(chrome.offscreen.createDocument).not.toHaveBeenCalled();
+    expect(chrome.runtime.sendMessage.mock.calls.some(([m]) => m.type === 'clip')).toBe(false);
+  });
+
+  it('aborts assembly and drops an in-flight download without claiming a result', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const a = await save();
+    const b = await save();
+    fromOffscreen({ type: 'done', id: b.id, blobUrl: blobUrl(2), info: {} });
+    await flush();
+    await revoke();
+    expect(browser.log).toContain('cancel:' + a.id);
+    expect(browser.log).toContain('revoke:' + blobUrl(2));
+    for (const job of [a, b]) expect(job.posted).toEqual([{ type: 'error', code: 'interrupted', message: 'noticeSaveUnconfirmed' }]);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(browser.session['pc.extclip.pending']).toEqual({});
+    expect(browser.doc).toBe(false);
+  });
+
+  it('cleans the session and offscreen document even if the worker restarted', async () => {
+    const { id } = await save();
+    fromOffscreen({ type: 'done', id, blobUrl: blobUrl(2), info: {} });
+    await flush();
+    await bootWorker();
+    await revoke();
+    expect(browser.session['pc.extclip.pending']).toEqual({});
+    expect(browser.doc).toBe(false);
+  });
+
+  it('does not restore a revoked job when Chrome returns its id late', async () => {
+    let created!: (id: number) => void;
+    chrome.downloads.download.mockImplementationOnce(() => new Promise((resolve) => { created = resolve; }));
+    const { id, posted } = await save();
+    fromOffscreen({ type: 'done', id, blobUrl: blobUrl(2), info: {} });
+    await flush();
+    await revoke();
+    created(7);
+    await flush();
+    expect(posted).toHaveLength(1);
+    expect(browser.session['pc.extclip.pending']).toEqual({});
+    expect(browser.doc).toBe(false);
+  });
+
+  it('retires repeated search failures instead of posting progress indefinitely', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    chrome.downloads.search.mockRejectedValue(new Error('access lost'));
+    const { id, posted } = await save();
+    fromOffscreen({ type: 'done', id, blobUrl: blobUrl(2), info: {} });
+    await flush();
+    vi.advanceTimersByTime(ext.HEARTBEAT_MS);
+    await flush();
+    expect(posted.at(-1)).toMatchObject({ code: 'interrupted' });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(browser.doc).toBe(false);
+  });
+});
+
 describe('saved means saved', () => {
   it('reports done only when the download completes, with the name Chrome gave it', async () => {
     const { posted, id } = await save();
@@ -295,6 +371,24 @@ describe('saved means saved', () => {
     endDownload(1, 'complete', 'a (1).mp4');
     await flush();
     expect(posted).toEqual([{ type: 'done', filename: 'a (1).mp4', info: { container: 'MP4' } }]);
+    expect(browser.log).toContain(`revoke:${blobUrl(1)}`);
+    expect(browser.doc).toBe(false);
+  });
+
+  it.each(['event', 'lookup'])('explains disk exhaustion reported by %s and releases the clip', async (source) => {
+    if (source === 'lookup') {
+      chrome.downloads.search.mockResolvedValueOnce([
+        { id: 1, state: 'interrupted', filename: 'a.mp4', error: 'FILE_NO_SPACE' } as chrome.downloads.DownloadItem,
+      ]);
+    }
+    const { posted, id } = await save();
+    fromOffscreen({ type: 'done', id, blobUrl: blobUrl(1), info: {} });
+    await flush();
+    if (source === 'event') {
+      chrome.downloads.onChanged.fire({ id: 1, state: { current: 'interrupted' }, error: { current: 'FILE_NO_SPACE' } });
+      await flush();
+    }
+    expect(posted).toEqual([{ type: 'error', code: 'unknown', message: 'noticeNoSpace' }]);
     expect(browser.log).toContain(`revoke:${blobUrl(1)}`);
     expect(browser.doc).toBe(false);
   });

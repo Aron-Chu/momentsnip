@@ -1,6 +1,6 @@
 {
   "name": "momentsnip-extension",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Momentsnip: clip a section of any web video. Chrome MV3 extension.",
   "type": "module",
@@ -30,6 +30,7 @@
     "@types/node": "^24.19.4",
     "esbuild": "0.28.1",
     "jsdom": "^26.0.0",
+    "terser": "5.51.4",
     "typescript": "6.0.3",
     "vitest": "4.1.12"
   }

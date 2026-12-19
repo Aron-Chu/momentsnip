@@ -31,7 +31,8 @@ export function dropHandoff(text) {
 
 /** entry -> output file (relative to dist/<target>), format */
 export const ENTRIES = [
-  ['src/background/sw.ts', 'sw.js', 'esm'],
+  // Chrome loads this as a module, but no script imports it. Drop the unit-test exports.
+  ['src/background/sw.ts', 'sw.js', 'iife'],
   ['src/content/boot.ts', 'content/boot.js', 'iife'],
   ['src/content/picker.ts', 'content/picker.js', 'iife'],
   ['src/engine/engine-content.ts', 'content/engine.js', 'iife'],
@@ -41,6 +42,8 @@ export const ENTRIES = [
 /** source -> destination (relative to dist/<target>), copied as is. */
 export const STATIC = [
   ['static', '.'],
+  ['LICENSE', 'LICENSE'],
+  ['NOTICE', 'NOTICE'],
   ['src/popup/popup.html', 'popup/popup.html'],
   ['src/popup/popup.css', 'popup/popup.css'],
   ['src/offscreen/offscreen.html', 'offscreen/offscreen.html'],

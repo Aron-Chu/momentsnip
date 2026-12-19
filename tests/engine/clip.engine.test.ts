@@ -698,6 +698,26 @@ describe('clipSection: failures', () => {
     }
   });
 
+  it('cancels a held first fetch before the demuxer has a response', async () => {
+    const ctrl = new AbortController();
+    let stopped = false;
+    const fetchFn: typeof fetch = async (_url, init) => {
+      const signal = init?.signal;
+      if (!signal) throw new Error('missing request signal');
+      return new Promise<Response>((_, reject) => {
+        signal.addEventListener('abort', () => {
+          stopped = true;
+          reject(signal.reason);
+        }, { once: true });
+        queueMicrotask(() => ctrl.abort());
+      });
+    };
+    await expectCode(clipSection({ url: urlOf(server, 'faststart.mp4'), kind: 'mp4', start: 1, end: 2 }, {
+      signal: ctrl.signal, fetchFn,
+    }), 'cancelled');
+    expect(stopped).toBe(true);
+  });
+
   it('an already aborted signal rejects with cancelled', async () => {
     const ctrl = new AbortController();
     ctrl.abort();
@@ -847,8 +867,8 @@ describe('clipSection: failures', () => {
     // One ordered log of media fetches ('f') and sink writes ('w'). A clip collected in memory and
     // written out after the conversion would show no fetch after its first write.
     const log: string[] = [];
-    const original = BlobSink.prototype.write;
-    const write = vi.spyOn(BlobSink.prototype, 'write').mockImplementation(function (this: BlobSink, data, position) {
+    const original = BlobSink.prototype.writeChunk;
+    const write = vi.spyOn(BlobSink.prototype, 'writeChunk').mockImplementation(function (this: BlobSink, data, position) {
       log.push('w');
       return original.call(this, data, position);
     });
@@ -859,9 +879,9 @@ describe('clipSection: failures', () => {
     try {
       const req: EngineRequest = { url: urlOf(server, 'faststart.mp4'), kind: 'mp4', start: 0, end: 110 };
       const { result } = await clipToFile('streamed', req, { fetchFn });
-      expect(result.blob.size).toBeGreaterThan(9 * 1024 * 1024); // more than one 8 MiB part
-      expect(write.mock.calls.length).toBeGreaterThanOrEqual(2);
-      for (const [data] of write.mock.calls) expect(data.byteLength).toBeLessThanOrEqual(8 * 1024 * 1024);
+      expect(result.blob.size).toBeGreaterThan(9 * 1024 * 1024);
+      expect(write.mock.calls.length).toBeGreaterThanOrEqual(10);
+      for (const [data] of write.mock.calls) expect(data.byteLength).toBeLessThanOrEqual(1024 * 1024);
       expect(log.indexOf('w')).toBeGreaterThan(0);
       expect(log.lastIndexOf('f')).toBeGreaterThan(log.indexOf('w'));
     } finally {

@@ -3,8 +3,8 @@
  * ("Work on all sites" only). Pure: no chrome.* here, so it is unit tested and
  * the worker mirrors snapshots to chrome.storage.session itself.
  */
-import { MAX_URL, type SourceCandidate } from '../shared/contracts';
-import { classifyUrl } from '../shared/classify';
+import { parseHttpUrl, type SourceCandidate } from '../shared/contracts';
+import { classifyPath } from '../shared/classify';
 
 export type MediaKind = 'hls' | 'mp4' | 'dash';
 
@@ -45,17 +45,22 @@ const MAX_DOC_ID = 64;
 
 /** Playlists, manifests and progressive MP4s of http(s) URLs only; segments (.ts, .m4s) are not candidates. */
 export function classifyMedia(url: string, contentType?: string): MediaKind | null {
-  try {
-    const { protocol } = new URL(url);
-    if (protocol !== 'http:' && protocol !== 'https:') return null;
-  } catch {
-    return null;
-  }
-  const kind = classifyUrl(url, contentType);
+  const parsed = parseHttpUrl(url);
+  if (!parsed) return null;
+  const kind = classifyPath(parsed.pathname.toLowerCase(), contentType);
   return kind === 'unknown' ? null : kind;
 }
 
 const KIND_SCORE: Record<MediaKind, number> = { hls: 3, mp4: 2, dash: 1 };
+
+// Reinsert at the newest end. Keep the mirror in the same eviction order.
+function touch<T>(map: Map<number, T>, key: number, value: T, cap: number): boolean {
+  if ([...map.keys()].at(-1) === key) return false;
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > cap) map.delete(map.keys().next().value!);
+  return true;
+}
 
 export class MediaRegistry {
   /** Map order is recency of activity: the oldest tab is evicted first. */
@@ -65,27 +70,13 @@ export class MediaRegistry {
   record(input: RecordInput): boolean {
     const { tabId, frameId, url, contentType, documentId } = input;
     if (!validId(tabId) || !validId(frameId)) return false;
-    if (url.length > MAX_URL) return false;
     const kind = classifyMedia(url, contentType);
     if (!kind) return false;
 
-    let frames = this.tabs.get(tabId);
-    // A request from a tab or frame that was not the most recently active moves it up the eviction
-    // order: a change to store even when the entry repeats, so a restarted worker evicts the same one.
-    let moved = [...this.tabs.keys()].at(-1) !== tabId;
-    if (frames) this.tabs.delete(tabId);
-    else frames = new Map();
-    this.tabs.set(tabId, frames);
-    while (this.tabs.size > MAX_TABS) {
-      const oldest = this.tabs.keys().next().value as number;
-      this.tabs.delete(oldest);
-    }
-
-    moved ||= [...frames.keys()].at(-1) !== frameId;
+    const frames = this.tabs.get(tabId) ?? new Map<number, RegistryEntry[]>();
     const prev = frames.get(frameId) ?? [];
-    frames.delete(frameId);
-    frames.set(frameId, prev);
-    while (frames.size > MAX_FRAMES_PER_TAB) frames.delete(frames.keys().next().value as number);
+    const tabMoved = touch(this.tabs, tabId, frames, MAX_TABS);
+    const moved = touch(frames, frameId, prev, MAX_FRAMES_PER_TAB) || tabMoved;
 
     const ct = contentType?.slice(0, 200);
     // A live playlist refresh (often video and audio playlists in turn) or an MP4 range request
@@ -100,10 +91,7 @@ export class MediaRegistry {
     // late response of the page before must not take the open page's entry, which get() serves only
     // to its own document. A reload's new document gets its own entry.
     const list = prev.filter((e) => e.url !== url || !same(e));
-    const entry: RegistryEntry = { url, kind };
-    if (ct) entry.contentType = ct;
-    if (documentId) entry.documentId = documentId;
-    list.unshift(entry);
+    list.unshift({ url, kind, contentType: ct, documentId });
     // Over the cap a playlist goes last: it is the best source a frame has. Which document is the
     // open one is not known here (a late response of the page before records too), so the oldest MP4
     // or DASH entry of a document other than this one goes first, then the oldest MP4 or DASH entry,
@@ -168,27 +156,18 @@ export class MediaRegistry {
   static from(snapshot: unknown): MediaRegistry {
     const reg = new MediaRegistry();
     // Replayed in stored order (least recently active first), so record() rebuilds the same order.
-    for (const tab of Array.isArray(snapshot) ? snapshot : []) {
-      if (!Array.isArray(tab) || !Array.isArray(tab[1])) continue;
-      const tabId: unknown = tab[0];
-      for (const frame of tab[1] as unknown[]) {
-        if (!Array.isArray(frame) || !Array.isArray(frame[1])) continue;
-        const frameId: unknown = frame[0];
-        const list = frame[1] as unknown[];
-        if (typeof tabId !== 'number' || typeof frameId !== 'number') continue;
-        // Oldest first so record() leaves the newest at the front.
-        for (const e of [...list].reverse()) {
-          if (!e || typeof e !== 'object') continue;
-          // Older snapshots also stored a time, and none stored a documentId; only url, contentType
-          // and documentId are read.
-          const { url, contentType, documentId } = e as Record<string, unknown>;
-          if (typeof url !== 'string') continue;
-          reg.record({
-            tabId,
-            frameId,
-            url,
-            ...(typeof contentType === 'string' ? { contentType } : {}),
-            ...(typeof documentId === 'string' && documentId.length <= MAX_DOC_ID ? { documentId } : {}),
+    const rows = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
+    for (const tab of rows(snapshot)) {
+      const [tabId, frames] = rows(tab);
+      for (const frame of rows(frames)) {
+        const [frameId, entries] = rows(frame);
+        if (!validId(tabId) || !validId(frameId)) continue;
+        for (const e of [...rows(entries)].reverse()) {
+          const { url, contentType, documentId } = (e ?? {}) as Record<string, unknown>;
+          if (typeof url === 'string') reg.record({
+            tabId, frameId, url,
+            contentType: typeof contentType === 'string' ? contentType : undefined,
+            documentId: typeof documentId === 'string' && documentId.length <= MAX_DOC_ID ? documentId : undefined,
           });
         }
       }
@@ -197,26 +176,12 @@ export class MediaRegistry {
   }
 }
 
-/** The URL up to and including the last '/' of its path, without query or fragment. */
-function folderOf(url: string): string {
-  const path = url.split(/[?#]/, 1)[0]!;
-  return path.slice(0, path.lastIndexOf('/') + 1);
-}
-
-/**
- * True when url sits in the playlist's folder. A playlist at the host root claims nothing:
- * its folder would be the whole host, so every real MP4 there would look like a segment.
- */
+/** Only non-root folders can claim MP4 segments. Both URLs passed classifyMedia. */
 function isUnderPlaylist(url: string, playlist: string): boolean {
-  const folder = folderOf(playlist);
-  try {
-    if (new URL(folder).pathname === '/') return false;
-  } catch {
-    return false;
-  }
-  return url.startsWith(folder);
+  const folder = new URL('.', playlist);
+  return folder.pathname !== '/' && url.startsWith(folder.href);
 }
 
-function validId(n: number): boolean {
-  return Number.isInteger(n) && n >= 0;
+export function validId(n: unknown): n is number {
+  return Number.isInteger(n) && (n as number) >= 0;
 }

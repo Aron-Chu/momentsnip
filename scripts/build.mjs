@@ -6,6 +6,7 @@
 //            cannot click the toolbar button, so activeTab can never be granted in tests)
 // e2e-power  "Work on all sites" pre-granted: <all_urls>, webRequest, downloads required
 import { build, transform } from 'esbuild';
+import { minify as minifyBundle } from 'terser';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -61,6 +62,21 @@ if (missing.length) {
 await Promise.all(
   ENTRIES.map(([src, dest, format]) => build({ ...common, entryPoints: [join(root, src)], outfile: join(out, dest), format })),
 );
+// Keep the startup bundles small. Use the same pass for store and browser
+// tests and preserve Chrome API names, message fields and storage keys.
+if (minify) {
+  for (const file of ['sw.js', 'content/boot.js', 'content/picker.js']) {
+    const path = join(out, file);
+    const { code } = await minifyBundle(await readFile(path, 'utf8'), {
+      ecma: 2020,
+      compress: { passes: 2 },
+      mangle: { properties: false },
+      format: { comments: false },
+    });
+    if (!code) throw new Error('Missing minified bundle: ' + file);
+    await writeFile(path, code + '\n');
+  }
+}
 for (const [src, dest] of STATIC) {
   const from = join(root, src);
   if (!existsSync(from)) {

@@ -152,7 +152,7 @@ function within(base, rel) {
 }
 
 /**
- * @param {{ port?: number, cors?: boolean, exposeHeaders?: boolean, range?: boolean, refuseFetches?: number, root?: string, mounts?: Record<string, string> }} [options]
+ * @param {{ firstFetchRange?: import("node:stream").Transform, port?: number, cors?: boolean, exposeHeaders?: boolean, range?: boolean, refuseFetches?: number, root?: string, mounts?: Record<string, string> }} [options]
  *   refuseFetches: answer this status (e.g. 403) to script requests (Sec-Fetch-Dest: empty) for /media/ and
  *     /big/ paths, while the page's <video> element still gets the media.
  *   exposeHeaders: false sends Access-Control-Allow-Origin but no Access-Control-Expose-Headers, so a
@@ -168,6 +168,7 @@ export async function startFixtureServer(options = {}) {
   const root = resolve(options.root ?? FIXTURES);
   const media = join(root, 'media');
   const mounts = { '/pages/': join(root, 'pages'), '/media/': media, ...(options.mounts ?? {}) };
+  let firstFetchRange = options.firstFetchRange;
   const requests = [];
   let open = 0;
   let waiters = [];
@@ -342,11 +343,20 @@ export async function startFixtureServer(options = {}) {
     if (req.method === 'HEAD' || size === 0) return res.end();
 
     const stream = createReadStream(file, { start, end: last });
-    // Bytes handed to the socket; a client abort destroys the stream, so the count stops there.
-    stream.on('data', (chunk) => (sent += chunk.length));
+    // Throttle at the origin so an upstream proxy socket cannot reset mid-test.
+    let body = stream;
+    if (firstFetchRange && status === 206 && entry.dest === 'empty') {
+      body = stream.pipe(firstFetchRange);
+      firstFetchRange = undefined;
+      body.on('error', () => res.destroy());
+    }
+    body.on('data', (chunk) => (sent += chunk.length));
     stream.on('error', () => res.destroy());
-    res.on('close', () => stream.destroy());
-    stream.pipe(res);
+    res.on('close', () => {
+      stream.destroy();
+      if (body !== stream) body.destroy();
+    });
+    body.pipe(res);
   });
 
   await new Promise((ok, fail) => {

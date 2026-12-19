@@ -65,6 +65,10 @@ test('keyboard only: Tab order, slider keys, I/O, Enter saves, Esc closes and fo
   // Focus moves into the bar, on the start handle; the sliders sit in a labelled group.
   await expect.poll(() => focusedInBar(page)).toBe('Clip start');
   await expect(page.locator('momentsnip-bar [role="group"]')).toHaveAttribute('aria-label', 'Clip range');
+  await expect(page.locator('momentsnip-bar #pc-msg')).toContainText('← → Move focused handle · Esc Close');
+  for (const slider of await page.locator('momentsnip-bar [role=slider]').all()) {
+    await expect(slider).toHaveAccessibleDescription('← → Move focused handle · Esc Close');
+  }
   await expectSlider(page, 'start', 0, '0 seconds', [0, 29]);
   await expectSlider(page, 'end', 30, '30 seconds', [1, videoEnd]);
 

@@ -1,5 +1,5 @@
-// Review gap (g), DESIGN §3: the layout depends on the bar's width only. On a 640 px (compact, two rows)
-// and a 960 px (one row) video, Save and Close/Cancel keep their exact place and the bar its height
+// Review gap (g), DESIGN §3: the layout depends on the bar's width only. On 640 and 960 px videos
+// the controls fit a single row, Save and Close/Cancel keep their exact place and the bar its height
 // through ready -> saving (or recording) -> saved, for MP4, HLS and record pages, and no control wraps.
 import { expect, test, type Page } from '@playwright/test';
 import { startFixtureServer, type FixtureServer } from '../../fixtures/server.mjs';
@@ -16,6 +16,9 @@ interface Box {
 interface Layout {
   kind: string;
   bar: Box;
+  play: Box;
+  times: Box;
+  mode: Box;
   save: Box;
   /** The Close/Cancel slot (DESIGN §4: as wide as Cancel in every state). */
   slot: Box;
@@ -75,6 +78,9 @@ function layout(page: Page): Promise<Layout> {
     return {
       kind: bar.dataset.kind ?? '',
       bar: box(bar),
+      play: box(root.querySelector('.play')!),
+      times: box(root.querySelector('.ro')!),
+      mode: box(root.querySelector('.chip')!),
       save: box(root.querySelector('button.save')!),
       slot: box(root.querySelector('.end')!),
       end: box(end),
@@ -137,6 +143,15 @@ for (const width of [640, 960]) {
       // Close is the icon at the slot's end edge.
       expect(Math.abs(ready.end.x + ready.end.w - (ready.slot.x + ready.slot.w))).toBeLessThanOrEqual(0.5);
       expect(ready.wrapped).toEqual([]);
+      // Play sits beside the selection times and mode stays beside Save, even on wider players.
+      for (const box of [ready.play, ready.times, ready.mode]) {
+        expect(Math.abs(box.y + box.h / 2 - (ready.save.y + ready.save.h / 2))).toBeLessThanOrEqual(1);
+      }
+      for (const [a, b] of [[ready.play, ready.times], [ready.mode, ready.save]] as const) {
+        const gap = b.x - (a.x + a.w);
+        expect(gap).toBeGreaterThan(0);
+        expect(gap).toBeLessThanOrEqual(12);
+      }
       // The bar takes the video's width (DESIGN §3, rule 1) and sits below it.
       expect(Math.abs(ready.bar.w - width)).toBeLessThanOrEqual(1);
       expect(ready.bar.y).toBeGreaterThanOrEqual(video.y + video.height);

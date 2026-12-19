@@ -208,7 +208,7 @@ describe('timeline palette', () => {
     const { DARK } = await import('../../src/ui/timeline');
     const p = DARK as unknown as Record<string, string>;
     expect([p.lit, p.sel, p.edge]).toEqual(['#e8ff5a', '#e8ff5a', '#e8ff5a']);
-    // Loaded or not must not change the colour: only the hatch says "not loaded".
+    // Loaded or not must not change the colour: only the broken baseline says "not loaded".
     const inside = [p.lit, p.litOff].filter(Boolean) as string[];
     const outside = [p.dim, p.dimOff].filter(Boolean) as string[];
     for (const a of inside) {
@@ -227,16 +227,16 @@ describe('timeline palette', () => {
     }
   });
 
-  it('forced colours: "not loaded" is a sparse hatch in the text colour, never a second Highlight-like colour', async () => {
+  it('forced colours: "not loaded" is a broken baseline in the text colour, never a second Highlight-like colour', async () => {
     const { forcedPalette } = await import('../../src/ui/timeline');
     const p = forcedPalette('CanvasText', 'GrayText', 'Highlight', 'Canvas');
     // In some contrast themes GrayText and Highlight are both bright (green and cyan): hue alone would tell them apart.
-    expect(p.hatch).toBe('CanvasText');
+    expect(p.gap).toBe('CanvasText');
     expect([p.lit, p.sel, p.edge]).toEqual(['Highlight', 'Highlight', 'Highlight']);
-    // Thinner and twice as far apart as the normal hatch, so it reads as texture, not as a filled band.
+    // A distinct pattern remains visible even when both text and selection are bright.
     const src = readFileSync(join(import.meta.dirname, '../../src/ui/timeline.ts'), 'utf8');
-    expect(src).toContain('const step = pal.forced ? 12 : 6;');
-    expect(src).toContain('c.lineWidth = pal.forced ? 1 : 1.4;');
+    expect(src).toContain('c.setLineDash([3, 4]);');
+    expect(src).toContain('if (isZoomed(viewTo, scene.ws, scene.we) || viewK.ms) drawRail(c);');
   });
 
   it('every meaningful mark is 3:1 and the labels 4.5:1 on the ground, even over a white frame', async () => {

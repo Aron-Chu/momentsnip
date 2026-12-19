@@ -1,6 +1,4 @@
-/* Momentsnip popup: the website's ticket (DESIGN §8). An orange band holds the name, the ink Clip stub and
-   the status, and tears off along a row of holes into warm ink (paper in light). No lime here: lime is the
-   bar's Save and selection. tests/unit/styles.test.ts checks the contrast of every pair below. */
+/* Options shares the orange ticket edge and ink of the clip bar. */
 :root {
   color-scheme: dark;
   --pp-page: #241c21;
@@ -57,16 +55,17 @@
   box-sizing: border-box;
 }
 
-html,
-body {
+html {
   margin: 0;
   background: var(--pp-page);
 }
 
 body {
-  width: 320px;
+  width: min(100%, 512px);
+  margin: clamp(12px, 10vh, 96px) auto;
+  padding: 0 12px;
   color: var(--pp-text);
-  font: 13px/1.45 system-ui, sans-serif;
+  font: 15px/1.5 system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -79,20 +78,25 @@ h2 {
 .pp {
   display: grid;
   gap: 8px;
-  padding: 0 0 12px;
+  padding: 0 0 20px;
+  border-radius: 16px;
+  background: var(--pp-card);
+  outline: 1px solid var(--pp-line);
+  overflow: clip;
+  overflow-wrap: anywhere;
 }
 
 .pp-card,
 .pp-quiet,
 .pp-foot {
-  margin: 0 12px;
+  margin: 0 24px;
 }
 
 .pp-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 14px 14px 8px;
+  padding: 24px 24px 8px;
   margin-bottom: -8px;
   background: var(--pp-band);
 }
@@ -104,7 +108,7 @@ h2 {
 
 .pp-title {
   color: var(--pp-ink);
-  font-size: 16px;
+  font-size: 21px;
   font-weight: 800;
   line-height: 1.25;
 }
@@ -118,76 +122,27 @@ h2 {
 
 .pp-top {
   /* The tear: half-holes of the page colour along the band's bottom edge. */
-  padding: 6px 14px 22px;
-  background: radial-gradient(circle at 9px 100%, var(--pp-page) 4.5px, #0000 5px) 0 100% / 18px 9px repeat-x, var(--pp-band);
+  padding: 0 24px 24px;
+  background: radial-gradient(circle at 8px 100%, var(--pp-card) 3px, #0000 3.5px) 0 100% / 16px 8px repeat-x, var(--pp-band);
 }
 
-/* One card for the settings, the groups split by a hairline. */
 .pp-card {
   display: grid;
   gap: 12px;
-  padding: 12px;
-  background: var(--pp-card);
-  border: 1px solid var(--pp-line);
-  border-radius: 8px;
+  padding-block: 10px;
 }
 
-/* On paper the card needs a firm edge to read as a card. */
-@media (prefers-color-scheme: light) {
-  .pp-card {
-    border: 2px solid var(--pp-text);
-  }
+.pp-row {
+  min-height: 32px;
+  font-size: 16px;
+}
+
+.pp-group {
+  gap: 4px;
 }
 
 .pp-status {
   color: var(--pp-ink);
-}
-
-.pp-status[data-tone="bad"] {
-  color: #6b1a1a;
-}
-
-/* Clip: an ink stub with notched ends, on the band in both schemes. */
-.pp-primary {
-  height: 44px;
-  padding: 0 24px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--pp-ink);
-  color: #faf9f4;
-  mask: radial-gradient(7px at 0, #0000 98%, #000) 0 / 51% no-repeat, radial-gradient(7px at 100%, #0000 98%, #000) 100% / 51% no-repeat;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-  transition: filter var(--pp-ui) var(--pp-ease-standard), transform var(--pp-ui) var(--pp-ease-standard);
-}
-
-.pp-primary:hover {
-  filter: brightness(1.6);
-}
-
-/* The notches clip an outer ring: this one is drawn inside. */
-.pp-primary:focus-visible {
-  outline-color: #faf9f4;
-  outline-offset: -5px;
-}
-
-.pp-primary:active {
-  transform: scale(0.97);
-  transition-duration: var(--pp-fast);
-  transition-timing-function: var(--pp-ease-out);
-}
-
-.pp-primary[aria-disabled="true"] {
-  opacity: 0.45;
-  filter: none;
-  transform: none;
-  cursor: not-allowed;
-}
-
-.pp-primary[aria-busy="true"] {
-  cursor: progress;
-  opacity: 0.8;
 }
 
 .pp-row {
@@ -205,11 +160,11 @@ h2 {
 .pp-quiet,
 .pp-foot {
   color: var(--pp-text-3);
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .pp-msg {
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .pp-msg:empty {
@@ -257,10 +212,6 @@ label[for="all"] {
   .pp-switch::before {
     inset: -13px -6px;
   }
-
-  .pp-primary {
-    height: 48px;
-  }
 }
 
 .pp-knob {
@@ -288,15 +239,65 @@ label[for="all"] {
 }
 
 .pp-quiet {
-  /* A dotted perforation between the settings and the small print. */
-  padding: 10px 4px 0;
-  border-top: 2px dotted var(--pp-track);
+  padding: 6px 0;
+  border-block: 1px solid var(--pp-line-strong);
+}
+
+.pp-access summary {
+  min-height: 32px;
+  cursor: pointer;
+  color: var(--pp-text);
+  font-size: 14px;
+  line-height: 32px;
+}
+
+.pp-quiet button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--pp-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pp-quiet button:hover,
+.pp-access summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#downloads::after {
+  content: "↗";
+  font-size: 18px;
+}
+#files-hint {
+  margin: 0 0 4px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--pp-line);
+}
+
+#shortcut kbd {
+  padding: 3px 6px;
+  margin-inline-start: auto;
+  background: var(--pp-card);
+  border: 1px solid var(--pp-line-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  font: 600 12px system-ui;
+  overflow-wrap: anywhere;
 }
 
 .pp-foot {
   display: grid;
   gap: 2px;
-  padding: 0 4px 2px;
+  padding: 4px 0 2px;
 }
 
 /* Help, Privacy, Report a problem: quiet links in the footer's grey; 4 px above and below makes each target 24 px tall. */
@@ -330,26 +331,11 @@ label[for="all"] {
   .pp-knob {
     transition: none;
   }
-
-  .pp-primary {
-    transition-property: filter;
-  }
-
-  .pp-primary:active {
-    transform: none;
-  }
 }
 
 @media (forced-colors: active) {
-  .pp-card,
-  .pp-primary {
+  .pp-card {
     border-color: CanvasText;
-  }
-
-  .pp-primary[aria-disabled="true"] {
-    color: GrayText;
-    border-color: GrayText;
-    opacity: 1;
   }
 
   .pp-switch {
@@ -407,7 +393,7 @@ h2 {
   background: transparent;
   color: var(--pp-text);
   font: inherit;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;

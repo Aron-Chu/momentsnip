@@ -224,7 +224,11 @@ export function openController(video: HTMLVideoElement, deps: ControllerDeps): C
     // playlist can be tied back to this video, by its length once detect() has read it; anything else is recorded.
     requestSource = !!bestSource && fromRequests(cands[0]);
     playlistSeconds = NaN;
-    source = bestSource?.kind !== 'hls' && ambiguousRequest() ? null : bestSource;
+    // DASH segments can have ordinary .mp4 or .m4v names. With a manifest in the
+    // same frame, don't treat a request alone as proof of a complete file. Keep
+    // bestSource for the blocked-host check even when recording instead.
+    const possibleSegment = requestSource && bestSource?.kind === 'mp4' && cands.some((c) => c.kind === 'dash');
+    source = possibleSegment || (bestSource?.kind !== 'hls' && ambiguousRequest()) ? null : bestSource;
   }
 
   function ambiguousRequest(): boolean {
@@ -283,7 +287,9 @@ export function openController(video: HTMLVideoElement, deps: ControllerDeps): C
       played: spans(video.played),
     };
   }
+  const highResolution = () => video.videoWidth * video.videoHeight > 1920 * 1080;
   const model: BarModel = {
+    highResolution: highResolution(),
     ...timeline(),
     mode: 'fast',
     state: { kind: 'ready' },
@@ -892,6 +898,10 @@ export function openController(video: HTMLVideoElement, deps: ControllerDeps): C
   listen(video, 'timeupdate', () => {
     set({ playhead: video.currentTime, played: spans(video.played) });
     checkPlaySelection();
+  }, passive);
+  listen(video, 'resize', () => {
+    const high = highResolution();
+    if (model.highResolution !== high) set({ highResolution: high });
   }, passive);
   listen(video, 'progress', () => {
     set({ buffered: bufferedSpans(video) });

@@ -12,6 +12,8 @@ import { Transform } from 'node:stream';
 export interface Pace {
   bytes: number;
   everyMs: number;
+  /** After this many delayed pieces, pass the remaining bytes through. */
+  pieces?: number;
 }
 
 export interface ProxyRequest {
@@ -141,13 +143,18 @@ export async function startLoggingProxy(target: string, port = 0): Promise<Loggi
 }
 
 /** Passes data on in `bytes`-sized pieces, one every `everyMs`. */
-function paced({ bytes, everyMs }: Pace): Transform {
+export function paced({ bytes, everyMs, pieces = Infinity }: Pace): Transform {
+  let sent = 0;
   return new Transform({
     transform(chunk: Buffer, _encoding, done) {
       let at = 0;
       const next = (): void => {
         if (this.destroyed) return;
         if (at >= chunk.length) return done();
+        if (sent++ >= pieces) {
+          this.push(chunk.subarray(at));
+          return done();
+        }
         this.push(chunk.subarray(at, at + bytes));
         at += bytes;
         setTimeout(next, everyMs);

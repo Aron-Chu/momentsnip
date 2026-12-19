@@ -81,6 +81,28 @@ const key = (el: EventTarget, k: string, init: KeyboardEventInit = {}) =>
   el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, composed: true, cancelable: true, ...init }));
 
 describe('createClipBar', () => {
+  it('measures only the real initial slot, including a viewport-docked notice', () => {
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+    try {
+      const { bar, $ } = open();
+      const measurements = () => rect.mock.contexts.filter((el) => el === $('.bar')).length;
+      expect(measurements()).toBe(0);
+      const viewport = { width: 1280, height: 800 };
+      bar.place(new DOMRect(0, 0, 640, 360), viewport);
+      expect(measurements()).toBe(1);
+      expect($('.bar').style.width).toBe('640px');
+      bar.place(new DOMRect(0, 801, 0, 0), viewport);
+      expect(measurements()).toBe(2);
+      expect($('.bar').style.width).toBe('960px');
+      // No room below the player. Only measure the inset layout.
+      bar.place(new DOMRect(0, 100, 900, 700), viewport);
+      expect(measurements()).toBe(3);
+      expect($('.bar').style.width).toBe('884px');
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
   it('mounts a <momentsnip-bar> host with a closed shadow root and no custom element', () => {
     const { bar, root } = open();
     expect(bar.el.localName).toBe('momentsnip-bar');
@@ -128,9 +150,22 @@ describe('createClipBar', () => {
     expect(cb.onPlaySelection).toHaveBeenCalledTimes(1);
   });
 
+  it('offers the player quality tip only for high-resolution recording, without hiding rights or errors', () => {
+    const { bar, $ } = open({ highResolution: true, mode: 'fast' });
+    const message = () => $('#pc-msg').textContent;
+    expect(message()).not.toContain('1080p');
+    bar.update({ mode: 'record' });
+    expect(message()).toContain('1080p');
+    expect(message()).toContain(t('rightsLine'));
+    bar.update({ highResolution: false });
+    expect(message()).not.toContain('1080p');
+    bar.update({ highResolution: true, state: { kind: 'notice', tone: 'error', message: 'Try again', actions: [] } });
+    expect(message()).toBe('Try again');
+  });
+
   it('the ready bar shows the rights line (R4)', () => {
     const { $ } = open();
-    expect($('#pc-msg').textContent).toBe('Only clip video you have the right to use.');
+    expect($('#pc-msg').textContent).toContain('Only clip video you have the right to use.');
     expect($('#pc-msg').hidden).toBe(false);
   });
 
@@ -357,6 +392,16 @@ describe('bar fixes (review wave)', () => {
     expect($('#pc-msg').hidden).toBe(false);
   });
 
+  it('clears a refused-copy alert once the user starts recording', () => {
+    const { bar, root } = open();
+    const message = t('noticeRefused');
+    bar.update({ state: { kind: 'notice', tone: 'error', message, actions: [] } });
+    const alert = root.querySelector('[role=alert]')!;
+    expect(alert.textContent).toBe(message);
+    bar.update({ state: { kind: 'recording', fraction: 0 } });
+    expect(alert.textContent).toBe('');
+  });
+
   it('an info notice is announced politely (#36)', () => {
     const { bar, root } = open();
     const message = t('noticeVideoChanged');
@@ -366,9 +411,11 @@ describe('bar fixes (review wave)', () => {
   });
 
   it('save-progress ticks do not re-place the bar (no forced layouts) (#41)', () => {
-    const desc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!;
     let reads = 0;
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => (reads++, 40) });
+    const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => {
+      reads++;
+      return new DOMRect(0, 0, 640, 40.25);
+    });
     try {
       const { bar } = open();
       bar.place(new DOMRect(0, 0, 640, 360), { width: 1280, height: 800 });
@@ -378,14 +425,16 @@ describe('bar fixes (review wave)', () => {
       for (const f of [0.1, 0.2, 0.3, 0.4]) bar.update({ state: { kind: 'saving', fraction: f } });
       expect(reads).toBe(0);
     } finally {
-      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', desc);
+      measure.mockRestore();
     }
   });
 
   it('a same-kind change that can alter the height re-places the bar; a range drag that keeps the line does not', () => {
-    const desc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!;
     let reads = 0;
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => (reads++, 40) });
+    const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => {
+      reads++;
+      return new DOMRect(0, 0, 640, 40.25);
+    });
     try {
       const { bar } = open({ maxClip: 60 });
       bar.place(new DOMRect(0, 0, 640, 360), { width: 1280, height: 800 });
@@ -407,7 +456,7 @@ describe('bar fixes (review wave)', () => {
       b2.update({ range: { start: 0, end: 100 } });
       expect(reads).toBeGreaterThan(0); // the length warning replaced the rights line
     } finally {
-      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', desc);
+      measure.mockRestore();
     }
   });
 
@@ -508,13 +557,20 @@ describe('bar fixes (review wave)', () => {
     expect($('.toast .tt').textContent).toMatch(/choose the file/);
   });
 
+  it('shows the slider and close keys without changing the controls or their names', () => {
+    const { $, root } = open();
+    expect($('#pc-msg').textContent).toContain('← → Move focused handle · Esc Close');
+    for (const h of root.querySelectorAll('[role=slider]')) expect(h.getAttribute('title')).toBe(t('rangeKeys'));
+    expect($('.close').title).toBe('Close (Esc)');
+  });
+
   it('the toast and the announcement say saved only when Chrome reported the download complete', () => {
     const { bar, $, root } = open();
     const live = root.querySelector('[aria-live=polite]')!;
     // A page-side save: the page handed the file to the browser and cannot see how the download ends.
     bar.update({ state: { kind: 'saved', filename: 'a.mp4', actions: [] } });
     expect($('.toast .tt').textContent).toBe(t('toastStarted', 'a.mp4'));
-    expect($('.toast .tt').textContent).toMatch(/^Download started/);
+    expect($('.toast .tt').textContent).toBe('Download started: a.mp4. Check Downloads.');
     expect($('.toast b').textContent).toBe('a.mp4');
     expect(live.textContent).toBe(t('ariaStarted'));
     bar.update({ state: { kind: 'saving', fraction: 0 } });
@@ -553,7 +609,7 @@ describe('bar fixes (review wave)', () => {
 
   it.each([true, false])('a 61 s selection keeps the ordinary save messages (hand-off: %s)', (handoff) => {
     const { bar, $, cb } = open({ handoff, range: { start: 0, end: 61 } });
-    expect($('#pc-msg').textContent).toBe(t('rightsLine'));
+    expect($('#pc-msg').textContent).toContain(t('rightsLine'));
     expect($('.save').getAttribute('aria-disabled')).toBeNull();
     $('.save').click();
     expect(cb.onSave).toHaveBeenCalledTimes(1);

@@ -28,11 +28,20 @@ function event() {
   };
 }
 
-function makeChrome(opts: { granted: boolean; webRequest?: boolean; session?: Record<string, unknown> }) {
-  const state = { granted: opts.granted, registered: new Set<string>(), session: { ...opts.session }, closed: new Set<number>() };
+function makeChrome(opts: { granted: boolean; webRequest?: boolean; session?: Record<string, unknown>; registered?: string[] }) {
+  const state = {
+    granted: opts.granted,
+    registered: new Set<string>(opts.registered),
+    session: { ...opts.session },
+    closed: new Set<number>(),
+    /** What chrome.tabs.get reports for a tab (url, pendingUrl). */
+    tabs: {} as Record<number, { url?: string; pendingUrl?: string }>,
+    open: [4, 5] as number[],
+  };
   const chrome = {
     permissions: { contains: vi.fn(async () => state.granted) },
     scripting: {
+      executeScript: vi.fn(async () => [{ result: ['https://player.test', 'https://site.test'] }]),
       getRegisteredContentScripts: vi.fn(async ({ ids }: { ids: string[] }) =>
         ids.filter((id) => state.registered.has(id)).map((id) => ({ id })),
       ),
@@ -41,6 +50,9 @@ function makeChrome(opts: { granted: boolean; webRequest?: boolean; session?: Re
           if (state.registered.has(s.id)) throw new Error(`Duplicate script ID '${s.id}'`);
           state.registered.add(s.id);
         }
+      }),
+      updateContentScripts: vi.fn(async (scripts: { id: string }[]) => {
+        for (const s of scripts) if (!state.registered.has(s.id)) throw new Error(`No script with ID '${s.id}'`);
       }),
       unregisterContentScripts: vi.fn(async ({ ids }: { ids: string[] }) => ids.forEach((id) => state.registered.delete(id))),
     },
@@ -51,12 +63,14 @@ function makeChrome(opts: { granted: boolean; webRequest?: boolean; session?: Re
         remove: vi.fn(async (key: string) => void delete state.session[key]),
       },
     },
-    webRequest: opts.webRequest === false ? undefined : { onHeadersReceived: event() },
+    webRequest: opts.webRequest === false ? undefined : { onHeadersReceived: event(), onBeforeRedirect: event() },
     tabs: {
       get: vi.fn(async (id: number) => {
         if (state.closed.has(id)) throw new Error(`No tab with id: ${id}.`);
-        return { id };
+        return { id, ...state.tabs[id] };
       }),
+      query: vi.fn(async () => state.open.map((id) => ({ id }))),
+      sendMessage: vi.fn(async (_id: number, _msg: unknown) => undefined),
     },
   };
   return { chrome, state };
@@ -70,16 +84,38 @@ async function load(opts: Parameters<typeof makeChrome>[0]) {
   return { ...mock, power };
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 0));
+const settle = () => vi.advanceTimersByTimeAsync(200);
 
 function headers(type: string, url: string, extra: Record<string, unknown> = {}) {
-  return { tabId: 4, frameId: 0, type, url, statusCode: 200, timeStamp: 10, responseHeaders: [], ...extra };
+  return { tabId: 4, frameId: 0, documentId: extra.frameId || type === 'xmlhttprequest' || type === 'other' ? 'doc' : undefined, type, url, statusCode: 200, timeStamp: 10, responseHeaders: [], ...extra };
 }
 
-beforeEach(() => vi.restoreAllMocks());
-afterEach(() => delete (globalThis as any).chrome);
+beforeEach(() => {
+  vi.restoreAllMocks();
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  delete (globalThis as any).chrome;
+});
+
+it('leaves the registry asleep on startup and restores once for concurrent readers', async () => {
+  const { chrome, power } = await load({ granted: false });
+  power.attachRequestListener();
+  expect(chrome.storage.session.get).not.toHaveBeenCalled();
+  await Promise.all([power.registryGet(4, 0), power.registryClearTab(5)]);
+  expect(chrome.storage.session.get).toHaveBeenCalledExactlyOnceWith('pc.registry');
+});
 
 describe('syncPower', () => {
+  it('requires the same complete grant as the settings switch', async () => {
+    const { power, chrome } = await load({ granted: false });
+    expect(await power.isAllSites()).toBe(false);
+    expect(chrome.permissions.contains).toHaveBeenCalledWith({
+      origins: ['<all_urls>'], permissions: ['webRequest', 'downloads'],
+    });
+  });
+
   it('registers boot.js once and attaches the request listener when granted', async () => {
     const { chrome, state, power } = await load({ granted: true });
     const [a, b] = await Promise.all([power.syncPower(), power.syncPower()]);
@@ -93,6 +129,7 @@ describe('syncPower', () => {
         allFrames: true,
         runAt: 'document_idle',
         persistAcrossSessions: true,
+        excludeMatches: ['*://*.blocked.localhost/*'],
       },
     ]);
     expect(state.registered.has('pc-boot')).toBe(true);
@@ -139,6 +176,59 @@ describe('syncPower', () => {
     expect(state.session['pc.registry']).toEqual([]);
   });
 
+  it('reconciles a transient registration failure even when the settings tab is gone', async () => {
+    const { chrome, state, power } = await load({ granted: true });
+    chrome.scripting.registerContentScripts.mockRejectedValueOnce(new Error('registration failed'));
+    expect(await power.syncPower()).toBe(true);
+    expect(state.registered.has('pc-boot')).toBe(true);
+    expect(chrome.scripting.registerContentScripts).toHaveBeenCalledTimes(2);
+    expect(chrome.webRequest!.onHeadersReceived.listeners.size).toBe(3);
+  });
+
+  it('rechecks the grant before retrying a failed registration', async () => {
+    const { chrome, state, power } = await load({ granted: true });
+    chrome.scripting.registerContentScripts.mockImplementationOnce(async () => {
+      state.granted = false;
+      throw new Error('revoked during registration');
+    });
+    expect(await power.syncPower()).toBe(false);
+    expect(chrome.scripting.registerContentScripts).toHaveBeenCalledTimes(1);
+    expect(state.registered.size).toBe(0);
+    expect(chrome.webRequest!.onHeadersReceived.listeners.size).toBe(0);
+  });
+
+  it('reads registrations again when an older persisted script vanishes during update', async () => {
+    const { chrome, state, power } = await load({ granted: true, registered: ['pc-boot'] });
+    chrome.scripting.updateContentScripts.mockImplementationOnce(async () => {
+      state.registered.clear();
+      throw new Error('script no longer registered');
+    });
+    await power.syncPower();
+    expect(state.registered.has('pc-boot')).toBe(true);
+    expect(chrome.scripting.updateContentScripts).toHaveBeenCalledTimes(1);
+    expect(chrome.scripting.registerContentScripts).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers a failed unregister and notifies each open tab once', async () => {
+    const { chrome, state, power } = await load({ granted: false, registered: ['pc-boot'] });
+    chrome.scripting.unregisterContentScripts.mockRejectedValueOnce(new Error('unregister failed'));
+    expect(await power.syncPower()).toBe(false);
+    expect(state.registered.size).toBe(0);
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(state.open.length);
+  });
+
+  it('bounds persistent scripting failures and still removes active controls on revocation', async () => {
+    const { chrome, state, power } = await load({ granted: true });
+    await power.syncPower();
+    state.granted = false;
+    chrome.scripting.unregisterContentScripts.mockRejectedValue(new Error('unregister failed'));
+    expect(await power.syncPower()).toBe(false);
+    expect(chrome.scripting.unregisterContentScripts).toHaveBeenCalledTimes(2);
+    expect(chrome.webRequest!.onHeadersReceived.listeners.size).toBe(0);
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(state.open.length);
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(4, { type: 'pc/off' });
+  });
+
   it('does nothing to unregister when never granted', async () => {
     const { chrome, power } = await load({ granted: false });
     expect(await power.syncPower()).toBe(false);
@@ -169,6 +259,7 @@ describe('request registry', () => {
     fire(headers('xmlhttprequest', 'https://cdn.test/seg1.ts'));
     fire(headers('media', 'https://cdn.test/v.mp4', { statusCode: 404 }));
     fire(headers('media', 'https://cdn.test/bg.mp4', { tabId: -1 }));
+    await settle(); // Script discovery waits for the resource timing entry.
     fire(headers('media', 'https://embed.test/e.mp4', { frameId: 3 }));
     await settle();
 
@@ -226,8 +317,8 @@ describe('request registry', () => {
     const writes = chrome.storage.session.set.mock.calls.length;
     expect(writes).toBe(1);
     for (let i = 0; i < 5; i++) chrome.webRequest!.onHeadersReceived.fire({ ...live, timeStamp: 20 + i });
-    chrome.webRequest!.onHeadersReceived.fire(headers('media', 'https://cdn.test/v.mp4', { statusCode: 206 }));
-    chrome.webRequest!.onHeadersReceived.fire(headers('media', 'https://cdn.test/v.mp4', { statusCode: 206 }));
+    chrome.webRequest!.onHeadersReceived.fire(headers('media', 'https://cdn.test/v.mp4', { statusCode: 206, responseHeaders: [{ name: 'Content-Range', value: 'bytes 0-999/1000' }] }));
+    chrome.webRequest!.onHeadersReceived.fire(headers('media', 'https://cdn.test/v.mp4', { statusCode: 206, responseHeaders: [{ name: 'Content-Range', value: 'bytes 0-999/1000' }] }));
     await settle();
     expect(chrome.storage.session.set.mock.calls.length).toBe(writes + 1);
   });
@@ -259,6 +350,7 @@ describe('request registry', () => {
     const first = await load({ granted: true });
     first.power.attachRequestListener();
     for (let f = 1; f < 16; f++) first.chrome.webRequest!.onHeadersReceived.fire(headers('media', `https://ads.test/${f}.mp4`, { frameId: f }));
+    await settle(); // Frame eligibility is asynchronous. Establish the eviction order explicitly.
     first.chrome.webRequest!.onHeadersReceived.fire(headers('xmlhttprequest', 'https://cdn.test/master.m3u8'));
     await settle();
 
@@ -286,7 +378,7 @@ describe('request registry', () => {
     const { chrome, state, power } = await load({ granted: true });
     power.attachRequestListener();
     const fire = chrome.webRequest!.onHeadersReceived.fire;
-    fire(headers('media', 'https://cdn.test/v.mp4', { statusCode: 206, requestId: '49' }));
+    fire(headers('media', 'https://cdn.test/v.mp4', { statusCode: 206, responseHeaders: [{ name: 'Content-Range', value: 'bytes 0-999/1000' }], requestId: '49' }));
     fire(headers('media', 'https://other.test/w.mp4', { tabId: 5 }));
     await settle();
     expect(await power.registryGet(4, 0)).toHaveLength(1);
@@ -294,7 +386,7 @@ describe('request registry', () => {
     // Chrome's order: tabs.onRemoved, then the headers of a range request the closing tab had started.
     state.closed.add(4);
     await power.registryClearTab(4);
-    fire(headers('media', 'https://cdn.test/v.mp4', { statusCode: 206, requestId: '50' }));
+    fire(headers('media', 'https://cdn.test/v.mp4', { statusCode: 206, responseHeaders: [{ name: 'Content-Range', value: 'bytes 0-999/1000' }], requestId: '50' }));
     await settle();
     expect(await power.registryGet(4, 0)).toEqual([]);
     expect(state.session['pc.registry']).toEqual([[5, [[0, expect.any(Array)]]]]);
@@ -327,14 +419,15 @@ describe('request registry and documents', () => {
     expect(await second.power.registryGet(4, 0, NEW)).toEqual([]);
     expect((await second.power.registryGet(4, 0, OLD)).map((c) => c.url)).toEqual(['https://old.test/v/late.mp4']);
 
-    // The new page's own requests are its own, and a request with no document id is served to it too.
+    // A script request without a document cannot be verified. Element media still works.
     second.power.attachRequestListener();
     const again = second.chrome.webRequest!.onHeadersReceived.fire;
     again(headers('media', 'https://new.test/v.mp4', { documentId: NEW }));
-    again(headers('xmlhttprequest', 'https://new.test/nodoc.m3u8'));
+    again(headers('xmlhttprequest', 'https://new.test/nodoc.m3u8', { documentId: undefined }));
+    again(headers('media', 'https://new.test/nodoc.mp4'));
     await settle();
     expect((await second.power.registryGet(4, 0, NEW)).map((c) => c.url)).toEqual([
-      'https://new.test/nodoc.m3u8',
+      'https://new.test/nodoc.mp4',
       'https://new.test/v.mp4',
     ]);
     // Nothing a content script gets names a document.
@@ -369,5 +462,180 @@ describe('request registry and documents', () => {
     expect((await power.registryGet(4, 3, NEW)).map((c) => c.url)).toEqual(['https://embed.test/e.mp4']);
     expect(await power.registryGet(4, 3, OLD)).toEqual([]);
     expect((await power.registryGet(4, 0, OLD)).map((c) => c.url)).toEqual(['https://top.test/t.mp4']);
+  });
+});
+
+describe('blocked hosts (R8)', () => {
+  // The unit build blocks blocked.localhost (vitest.config.ts); the store build's list comes from scripts/build-config.mjs.
+  const BOOT = {
+    id: 'pc-boot',
+    js: ['content/boot.js'],
+    matches: ['<all_urls>'],
+    allFrames: true,
+    runAt: 'document_idle',
+    persistAcrossSessions: true,
+    excludeMatches: ['*://*.blocked.localhost/*'],
+  };
+
+  it('keeps boot.js off blocked hosts at registration: the bare domain and every subdomain', async () => {
+    const { chrome, power } = await load({ granted: true });
+    await power.syncPower();
+    expect(chrome.scripting.registerContentScripts.mock.calls[0]![0]).toEqual([BOOT]);
+    expect(chrome.scripting.updateContentScripts).not.toHaveBeenCalled();
+  });
+
+  it('brings a registration kept from an older version up to date instead of leaving it as it was', async () => {
+    // Registered by 0.1 before this change (persistAcrossSessions), without the exclusions.
+    const { chrome, state, power } = await load({ granted: true, registered: ['pc-boot'] });
+    expect(await power.syncPower()).toBe(true);
+    expect(chrome.scripting.registerContentScripts).not.toHaveBeenCalled();
+    expect(chrome.scripting.updateContentScripts).toHaveBeenCalledWith([BOOT]);
+    expect(state.registered.has('pc-boot')).toBe(true);
+  });
+
+  it('requires a live document with known allowed ancestors before mirroring an embedded player', async () => {
+    const { chrome, power, state } = await load({ granted: true });
+    power.attachRequestListener();
+    const fire = chrome.webRequest!.onHeadersReceived.fire;
+    const request = headers('media', 'https://cdn.test/embed.mp4', { frameId: 9 });
+    fire({ ...request, documentId: undefined });
+    const probe = chrome.scripting.executeScript;
+    expect(probe).not.toHaveBeenCalled();
+    probe.mockRejectedValueOnce(new Error('navigated'));
+    fire(request);
+    for (const ancestor of ['null', 'https://blocked.localhost', '']) {
+      probe.mockResolvedValueOnce([{ result: ['https://player.test', ancestor, 'https://top.test'] }]);
+      fire(request);
+    }
+    await settle();
+    expect(state.session['pc.registry']).toBeUndefined();
+    fire(request);
+    await settle();
+    expect(probe).toHaveBeenLastCalledWith(expect.objectContaining({ target: { tabId: 4, documentIds: ['doc'] } }));
+    expect(await power.registryGet(4, 9, 'doc')).toHaveLength(1);
+  });
+
+  it('keeps the first MP4 range and HLS requests but ignores redirected continuations with new IDs', async () => {
+    const { chrome, power } = await load({ granted: true });
+    power.attachRequestListener();
+    const fire = chrome.webRequest!.onHeadersReceived.fire;
+    const range = (requestId: string, start: number) => ({
+      requestId, statusCode: 206, responseHeaders: [{ name: 'Content-Range', value: `bytes ${start}-999/1000` }],
+    });
+    fire(headers('media', 'https://blocked.localhost/hop', { statusCode: 302, requestId: 'a' }));
+    fire(headers('media', 'https://cdn.test/hop', { statusCode: 307, requestId: 'a' }));
+    fire(headers('media', 'https://cdn.test/drop.mp4', range('a', 0)));
+    fire(headers('media', 'https://cdn.test/drop.mp4', range('b', 500)));
+    fire(headers('media', 'https://cdn.test/keep.mp4', range('c', 0)));
+    fire(headers('xmlhttprequest', 'https://cdn.test/other.m3u8', range('d', 0)));
+    await settle();
+    expect((await power.registryGet(4, 0)).map((e) => e.url)).toEqual(['https://cdn.test/other.m3u8', 'https://cdn.test/keep.mp4']);
+  });
+
+  it('cannot repopulate the mirror after revocation during a script check', async () => {
+    const { chrome, power, state } = await load({ granted: true });
+    power.attachRequestListener();
+    chrome.webRequest!.onHeadersReceived.fire(headers('xmlhttprequest', 'https://cdn.test/video.m3u8'));
+    state.granted = false;
+    await power.syncPower();
+    await settle();
+    expect(await power.registryGet(4, 0)).toEqual([]);
+    expect(state.session['pc.registry']).toBeUndefined();
+  });
+
+  it('checks only the exact script URL and rejects missing, indirect or stale resource timing', async () => {
+    const { chrome, power } = await load({ granted: true });
+    power.attachRequestListener();
+    const url = 'https://cdn.test/video.m3u8';
+    chrome.webRequest!.onHeadersReceived.fire(headers('xmlhttprequest', url, { timeStamp: 120 }));
+    await settle();
+    const probe = chrome.scripting.executeScript.mock.calls[0] as unknown as [{
+      args: [string, number]; func: (u: string, t: number) => string[]; target: { documentIds: string[] };
+    }];
+    expect(probe[0].args).toEqual([url, 120]);
+    expect(probe[0].target.documentIds).toEqual(['doc']);
+    const getEntriesByName = vi.fn().mockReturnValueOnce([]).mockReturnValueOnce([{ responseEnd: 1 }]).mockReturnValueOnce([{ responseEnd: 21 }]);
+    vi.stubGlobal('performance', { timeOrigin: 100, getEntriesByName });
+    vi.stubGlobal('origin', 'https://site.test');
+    vi.stubGlobal('location', { ancestorOrigins: [] });
+    try {
+      expect(probe[0].func(...probe[0].args)).toEqual([]);
+      expect(probe[0].func(...probe[0].args)).toEqual([]);
+      expect(probe[0].func(...probe[0].args)).toEqual(['https://site.test']);
+      expect(getEntriesByName).toHaveBeenCalledWith(url, 'resource');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('records nothing a blocked host sends, asks for or redirects to, and still records the rest', async () => {
+    const { chrome, power } = await load({ granted: true });
+    power.attachRequestListener();
+    const fire = chrome.webRequest!.onHeadersReceived.fire;
+    const hls = { responseHeaders: [{ name: 'Content-Type', value: 'application/vnd.apple.mpegurl' }] };
+    // The requested address: the bare domain, a subdomain, other case, a trailing dot.
+    fire(headers('xmlhttprequest', 'https://blocked.localhost/v/index.m3u8', hls));
+    fire(headers('media', 'https://cdn.BLOCKED.localhost./v.mp4', { frameId: 2 }));
+    // The initiator: a blocked page (or embedded player) asking an allowed host.
+    fire(headers('xmlhttprequest', 'https://cdn.test/a/index.m3u8', { ...hls, initiator: 'https://www.blocked.localhost' }));
+    // A redirect from a blocked address to an allowed one (one request id), and from an allowed one to a blocked one.
+    fire(headers('media', 'https://blocked.localhost/hop.mp4', { statusCode: 302, requestId: 'r1' }));
+    fire(headers('media', 'https://cdn.test/after-hop.mp4', { requestId: 'r1' }));
+    fire(headers('media', 'https://cdn.test/hop.mp4', { statusCode: 302, requestId: 'r2' }));
+    fire(headers('media', 'https://media.blocked.localhost/v.mp4', { requestId: 'r2' }));
+    // Only the allowed destination was visible. No matching direct resource in this document.
+    expect(chrome.webRequest!.onBeforeRedirect.addListener).not.toHaveBeenCalled();
+    chrome.scripting.executeScript.mockResolvedValueOnce([{ result: [] }]);
+    fire(headers('xmlhttprequest', 'https://cdn.test/hop.m3u8', { ...hls, requestId: 'opaque' }));
+    await settle();
+    // Positive controls beside them: an allowed page's own media, and an allowed redirect.
+    fire(headers('xmlhttprequest', 'https://cdn.test/ok/index.m3u8', { ...hls, initiator: 'https://site.test' }));
+    fire(headers('media', 'https://cdn.test/hop2.mp4', { statusCode: 302, requestId: 'r3' }));
+    fire(headers('media', 'https://cdn.test/landed.mp4', { requestId: 'r3' }));
+    // A later request reusing nothing of the redirect above.
+    fire(headers('media', 'https://cdn.test/after-hop.mp4', { requestId: 'r4', frameId: 2 }));
+    await settle();
+    expect((await power.registryGet(4, 0)).map((c) => c.url)).toEqual(['https://cdn.test/ok/index.m3u8', 'https://cdn.test/landed.mp4']);
+    expect((await power.registryGet(4, 2)).map((c) => c.url)).toEqual(['https://cdn.test/after-hop.mp4']);
+  });
+
+  it('records nothing in a tab that shows a blocked page, also from an allowed player embedded in it', async () => {
+    const { chrome, state, power } = await load({ granted: true });
+    power.attachRequestListener();
+    state.open = [4, 6, 7];
+    state.tabs[6] = { url: 'https://www.blocked.localhost/watch?v=1' };
+    // Navigating to a blocked page: its address is still pending.
+    state.tabs[7] = { url: 'https://site.test/', pendingUrl: 'https://blocked.localhost./x' };
+    const fire = chrome.webRequest!.onHeadersReceived.fire;
+    for (const tabId of [4, 6, 7]) {
+      fire(headers('media', 'https://cdn.test/embedded.mp4', { tabId, frameId: 3, initiator: 'https://player.test' }));
+      fire(headers('xmlhttprequest', 'https://cdn.test/top/index.m3u8', { tabId }));
+    }
+    await settle();
+    expect((await power.registryGet(4, 3)).map((c) => c.url)).toEqual(['https://cdn.test/embedded.mp4']);
+    expect(await power.registryGet(4, 0)).toHaveLength(1);
+    for (const tabId of [6, 7]) {
+      expect(await power.registryGet(tabId, 0)).toEqual([]);
+      expect(await power.registryGet(tabId, 3)).toEqual([]);
+    }
+    expect((state.session['pc.registry'] as [number][]).map(([t]) => t)).toEqual([4]);
+  });
+
+  it('tells open pages to drop a Clip button at once when the grant goes, and only then', async () => {
+    const { chrome, state, power } = await load({ granted: false });
+    await power.syncPower();
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled();
+    state.granted = true;
+    await power.syncPower();
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled();
+    state.granted = false;
+    await power.syncPower();
+    expect(chrome.tabs.sendMessage.mock.calls).toEqual([
+      [4, { type: 'pc/off' }],
+      [5, { type: 'pc/off' }],
+    ]);
+    // Already off: no second round.
+    await power.syncPower();
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(2);
   });
 });

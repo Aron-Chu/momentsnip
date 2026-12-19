@@ -1,7 +1,7 @@
 // The engine's fetch rules, with a fake fetch: blocked hosts (R8), refused HTTP answers,
 // local targets in the extension context, and when a failed fetch counts as CORS.
 // The unit config blocks 'blocked.localhost'.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   anchorTime,
   OUTSIDE,
@@ -81,6 +81,23 @@ describe('blocked hosts (R8)', () => {
     expect(await codeOf(hls('https://cdn.test/index.m3u8'), { fetchFn })).toBe('blocked');
     expect(urls).not.toContain(segment);
   });
+});
+
+it('aborts a stalled media request before headers and offers a network retry', async () => {
+  vi.useFakeTimers();
+  try {
+    const { urls, fetchFn } = fakeFetch((_url, init) => new Promise<Response>((_resolve, reject) => {
+      init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true });
+    }));
+    const result = codeOf(mp4('https://media.test/clip.mp4'), { fetchFn });
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(urls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await result).toBe('network');
+    expect(urls).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 describe('refused answers', () => {
@@ -200,6 +217,17 @@ describe('CORS or network', () => {
     (globalThis as { location?: unknown }).location = { origin: 'https://page.test' };
     const { fetchFn } = flaky(() => true);
     expect(await codeOf(hls('https://cdn.test/index.m3u8'), { fetchFn })).toBe('cors');
+  });
+
+  it('does not repeat a failed cross-origin diagnostic on every real retry', async () => {
+    (globalThis as { location?: unknown }).location = { origin: 'https://page.test' };
+    const calls: string[] = [];
+    const { fetchFn } = fakeFetch((_url, init) => {
+      calls.push(init?.method ?? 'GET');
+      throw new TypeError('Connection refused');
+    });
+    expect(await codeOf(hls('https://cdn.test/index.m3u8'), { fetchFn })).toBe('network');
+    expect(calls).toEqual(['GET', 'HEAD', 'GET', 'GET']);
   });
 
   it('a failure after the same origin already answered readably stays a network error', async () => {
@@ -384,6 +412,61 @@ describe('hasProtectedKey', () => {
 describe('BlobSink', () => {
   const bytes = (...v: number[]): Uint8Array => new Uint8Array(v);
   const read = async (sink: BlobSink): Promise<number[]> => [...new Uint8Array(await sink.blob('video/mp4').arrayBuffer())];
+
+  it('finishes the streamed prefix before a header rewrite and appends the tail', async () => {
+    const block = 1024 * 1024;
+    const sink = new BlobSink(2 * block + 4, () => new ClipError('too-large'));
+    const writer = sink.writable().getWriter();
+    const data = new Uint8Array(2 * block + 3).fill(1, 0, block).fill(2, block, 2 * block).fill(3, 2 * block);
+    await writer.write({ type: 'write', data, position: 0 });
+    expect(sink.size).toBe(data.length);
+    await writer.write({ type: 'write', data: Uint8Array.of(8, 9), position: block - 1 });
+    await writer.write({ type: 'write', data: Uint8Array.of(4), position: data.length });
+    await writer.close();
+    const file = sink.blob('video/mp4');
+    expect(file.size).toBe(data.length + 1);
+    expect([...new Uint8Array(await file.slice(block - 2, block + 2).arrayBuffer())]).toEqual([1, 8, 9, 2]);
+    expect([...new Uint8Array(await file.slice(-5).arrayBuffer())]).toEqual([2, 3, 3, 3, 4]);
+  });
+
+  it('rejects an oversized write before adding any of its bytes', async () => {
+    const sink = new BlobSink(3, () => new ClipError('too-large'));
+    const writer = sink.writable().getWriter();
+    await writer.write({ type: 'write', data: Uint8Array.of(1, 2), position: 0 });
+    await expect(writer.write({ type: 'write', data: Uint8Array.of(3, 4), position: 2 }))
+      .rejects.toMatchObject({ code: 'too-large' });
+    expect(sink.size).toBe(2);
+  });
+
+  it('consumes a sequential stream on close without a header patch', async () => {
+    const sink = new BlobSink(4, () => new ClipError('too-large'));
+    const writer = sink.writable().getWriter();
+    await writer.write({ type: 'write', data: Uint8Array.of(1, 2), position: 0 });
+    await writer.write({ type: 'write', data: Uint8Array.of(3, 4), position: 2 });
+    await writer.close();
+    expect(await read(sink)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('rejects the producer when the browser refuses Blob storage before pulling data', async () => {
+    const error = new Error('no storage');
+    const blob = vi.spyOn(Response.prototype, 'blob').mockRejectedValueOnce(error);
+    try {
+      const sink = new BlobSink(4, () => new ClipError('too-large'));
+      const writer = sink.writable().getWriter();
+      await expect(writer.write({ type: 'write', data: Uint8Array.of(1), position: 0 })).rejects.toThrow('no storage');
+      expect(sink.size).toBe(0);
+    } finally {
+      blob.mockRestore();
+    }
+  });
+
+  it('discards an aborted stream before the header is written', async () => {
+    const sink = new BlobSink(4, () => new ClipError('too-large'));
+    const writer = sink.writable().getWriter();
+    await writer.write({ type: 'write', data: Uint8Array.of(1, 2), position: 0 });
+    await writer.abort();
+    expect(sink.blob('video/mp4').size).toBe(0);
+  });
 
   it('appends, and splices an earlier write in place', async () => {
     const sink = new BlobSink(100, () => new ClipError('too-large'));

@@ -13,7 +13,7 @@ import type { ClipRange, EngineRunOptions, Recorder, RecordResult } from '../sha
 import { t } from '../shared/i18n';
 
 /**
- * Best first. MP4 is first because the verify script showed Chromium 151 writes
+ * Direct media, best first. MP4 is first because the verify script showed Chromium 151 writes
  * a fragmented MP4 (H.264 + AAC, starts on a keyframe, correct duration) that
  * ffprobe/ffmpeg read without errors; WebM has no duration or seek index.
  */
@@ -27,6 +27,9 @@ export const MIME_PREFERENCE: readonly string[] = [
 const SEEK_TIMEOUT_MS = 10_000;
 const STALL_LIMIT_MS = 10_000;
 const PROGRESS_INTERVAL_MS = 100;
+// MediaRecorder offers no flush acknowledgement. On 4K DASH, immediate
+// stop() lost about half a second of queued video while audio finished.
+const ENCODER_DRAIN_MS = 850;
 const TIMESLICE_MS = 1000;
 
 interface RecorderOptions {
@@ -99,7 +102,10 @@ async function record(
   if (typeof video.captureStream !== 'function' || typeof Rec !== 'function') {
     throw new ClipError('unsupported', t('recordUnsupported'));
   }
-  const mime = pickMime((m) => Rec.isTypeSupported(m), prefs);
+  // Adaptive blob players can change resolution mid-take. Chromium can
+  // then write H.264 frames the initial MP4 decoder config cannot decode.
+  const adaptive = video.currentSrc.startsWith('blob:') && prefs === MIME_PREFERENCE;
+  const mime = pickMime((m) => Rec.isTypeSupported(m), adaptive ? prefs.slice(1) : prefs);
   if (!mime) throw new ClipError('unsupported', t('recordUnsupported'));
   if (signal?.aborted) throw new ClipError('cancelled', t('recordCancelled'));
 
@@ -173,6 +179,7 @@ async function record(
     // MSE players (the main recording case) never fire 'stalled': a player that stops
     // appending only fires 'waiting', so waiting too long is a stall as well.
     let waiting = false;
+    let finishing = false;
     listen(video, 'waiting', () => { waiting = true; hold(); armStall(); });
     listen(video, 'pause', hold);
     listen(video, 'stalled', armStall);
@@ -182,7 +189,7 @@ async function record(
     listen(video, 'playing', () => {
       waiting = false;
       clearStall();
-      if (recorder.state === 'paused') recorder.resume();
+      if (!finishing && recorder.state === 'paused') recorder.resume();
     });
 
     let lastReport = 0;
@@ -193,9 +200,14 @@ async function record(
         onProgress(progressFraction(time, range));
       }
     };
+    // The player can downshift just before the cut. A lower final rendition
+    // does not mean earlier 4K frames have finished encoding.
+    const highResolution = () => video.videoWidth * video.videoHeight > 1920 * 1080;
+    let lastLargeFrame = adaptive && highResolution() ? performance.now() : -Infinity;
     const reachedEnd = new Promise<number>((resolve) => {
       listen(video, 'ended', () => resolve(video.currentTime));
       const check = (): boolean => {
+        if (adaptive && highResolution()) lastLargeFrame = performance.now();
         const time = video.currentTime;
         if (time >= range.end) { resolve(time); return true; }
         report(time);
@@ -222,9 +234,19 @@ async function record(
     }
     const endTime = await Promise.race([reachedEnd, failed]);
     const stopped = new Promise<void>((resolve) => recorder.addEventListener('stop', () => resolve(), { once: true }));
+    const drainMs = ENCODER_DRAIN_MS - (performance.now() - lastLargeFrame);
+    if (drainMs > 0) {
+      // Stop playback at the selection boundary, then let pending frames
+      // finish encoding. Cancel, tab hiding and source changes still win.
+      finishing = true;
+      video.pause();
+      await Promise.race([new Promise<void>((resolve) => later(drainMs, resolve)), failed]);
+    }
     recorder.stop();
-    video.pause();
+    if (!finishing) video.pause();
     await Promise.race([stopped, failed]);
+    // Chrome 120 can stop normally without emitting data on a muted MSE player.
+    if (!chunks.length) throw new ClipError('interrupted', t(video.muted || video.volume === 0 ? 'recordEmptyMuted' : 'recordEmpty'));
     onProgress?.(1);
     return {
       blob: new Blob(chunks, { type: recorder.mimeType || mime }),

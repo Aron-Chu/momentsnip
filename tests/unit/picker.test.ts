@@ -499,6 +499,16 @@ describe('no-video notice (#14, #47, #61)', () => {
     expect(reason()).toBe('needs-all-sites');
   });
 
+  it('recognises a cross-site player nested in open web components, without opening the frame', async () => {
+    const outer = document.body.appendChild(document.createElement('section')).attachShadow({ mode: 'open' });
+    const inner = outer.appendChild(document.createElement('div')).attachShadow({ mode: 'open' });
+    inner.appendChild(frame(305, 370));
+    await showNoVideoNotice(document, deps(false));
+    expect(reason()).toBe('needs-all-sites');
+    await showNoVideoNotice(document, deps(true));
+    expect(reason()).toBe('no-video');
+  });
+
   it('a status that fails counts as all-sites off', async () => {
     frame(640, 360);
     await showNoVideoNotice(document, deps('reject'));
@@ -578,6 +588,8 @@ describe('the message listener goes with the last Momentsnip UI in its frame (ch
 
   beforeEach(async () => {
     listeners = new Set();
+    // Chromium exposes the frame ancestry. jsdom omits it even on a top-level document.
+    Object.defineProperty(location, 'ancestorOrigins', { value: [], configurable: true });
     (globalThis as { chrome?: unknown }).chrome = {
       runtime: {
         id: 'ext',
@@ -589,8 +601,42 @@ describe('the message listener goes with the last Momentsnip UI in its frame (ch
     await inject();
   });
   afterEach(() => {
+    Reflect.deleteProperty(location, 'ancestorOrigins');
     delete (globalThis as { chrome?: unknown }).chrome;
     delete g[GUARD];
+  });
+
+  it('opens once during a single-frame count and leaves the context-menu target alone', async () => {
+    const target = video();
+    const clicked = Symbol.for('momentsnip.clicked');
+    g[clicked] = target;
+    try {
+      const walk = vi.spyOn(document, 'querySelectorAll');
+      try {
+        expect(send({ type: 'pc/count', single: true })).toEqual({ videos: 1, tooSmall: 0, handled: true });
+        expect(walk.mock.calls.filter(([query]) => query === '*')).toHaveLength(1);
+      } finally {
+        walk.mockRestore();
+      }
+      expect(g[clicked]).toBe(target);
+      expect(opened).toEqual([target]);
+      current!.close();
+      await settle();
+      expect(listeners.size).toBe(0);
+    } finally {
+      delete g[clicked];
+    }
+  });
+
+  it('leaves a single frame with a visible player provisional until it loads', () => {
+    const ready = vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading');
+    try {
+      video();
+      expect(send({ type: 'pc/count', single: true })).toEqual({ videos: 1, tooSmall: 0, loading: true });
+      expect(opened).toHaveLength(0);
+    } finally {
+      ready.mockRestore();
+    }
   });
 
   it('a bar: the listener stays while it is open and goes with it; the next injection installs it again', async () => {

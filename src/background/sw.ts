@@ -6,6 +6,7 @@
 import {
   BUILD_TARGET,
   DEFAULT_SETTINGS,
+  isBlockedUrl,
   isHttpUrl,
   type ContentReplies,
   type ToContent,
@@ -15,7 +16,8 @@ import {
 import { t } from '../shared/i18n';
 import { handoffEditorUrl, readSettings } from '../shared/settings';
 import { registerExtClip } from './ext-clip';
-import { attachRequestListener, isAllSites, registryClearTab, registryGet, syncPower } from './power';
+import { validId as isId } from './registry';
+import { attachRequestListener, eligible, isAllSites, registryClearTab, registryGet, syncPower } from './power';
 
 const MENU_ID = 'pc-clip-video';
 const COMMAND = 'clip-video';
@@ -25,10 +27,6 @@ type Reply<K extends ToWorker['type']> = WorkerReplies[K];
 
 // --- validation ------------------------------------------------------------------
 
-function isId(v: unknown): v is number {
-  return typeof v === 'number' && Number.isInteger(v) && v >= 0;
-}
-
 /** Returns a well-formed message or null. Content scripts run in pages; nothing they send is trusted. */
 export function parseMessage(msg: unknown): Incoming | null {
   if (!msg || typeof msg !== 'object') return null;
@@ -37,11 +35,9 @@ export function parseMessage(msg: unknown): Incoming | null {
     case 'pc/inject-engine':
     case 'pc/registry-get':
     case 'pc/status':
-    case 'pc/power-changed':
     case 'pc/picked':
+    case 'pc/power-changed':
       return { type: m.type };
-    case 'pc/activate-tab':
-      return isId(m.tabId) ? { type: 'pc/activate-tab', tabId: m.tabId } : null;
     case 'pc/activate-frame':
       return isHttpUrl(m.srcUrl) ? { type: m.type, srcUrl: m.srcUrl } : { type: m.type };
     default:
@@ -50,19 +46,16 @@ export function parseMessage(msg: unknown): Incoming | null {
   }
 }
 
-/** Popup-only messages must come from an extension page, never from a content script. */
-const POPUP_ONLY: ReadonlySet<Incoming['type']> = new Set(['pc/activate-tab', 'pc/power-changed']);
-/** These act on the sender's own frame and need one. */
-const FRAME_ONLY: ReadonlySet<Incoming['type']> = new Set(['pc/inject-engine', 'pc/registry-get', 'pc/activate-frame', 'pc/picked']);
-
 function isAllowedSender(type: Incoming['type'], sender: chrome.runtime.MessageSender): boolean {
   if (sender.id !== chrome.runtime.id) return false;
-  const fromPage = sender.tab !== undefined;
-  if (POPUP_ONLY.has(type)) {
-    return !fromPage && typeof sender.url === 'string' && sender.url.startsWith(chrome.runtime.getURL(''));
+  // Status and the developer hand-off are shared across extension pages and frames.
+  if (type === 'pc/status' || (__PC_HANDOFF__ && type === 'pc/open-handoff')) return true;
+  if (type === 'pc/power-changed') {
+    return sender.frameId === 0 && sender.url === chrome.runtime.getURL('popup/popup.html');
   }
-  if (FRAME_ONLY.has(type)) return fromPage && isId(sender.tab?.id) && isId(sender.frameId);
-  return true;
+  if (sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
+  // All remaining messages act on the sending frame.
+  return isId(sender.tab?.id) && isId(sender.frameId);
 }
 
 // --- invoke ------------------------------------------------------------------------
@@ -101,7 +94,7 @@ const dismiss = (tabId: number) =>
 /**
  * An explicit target wins. Otherwise count all permitted frames immediately.
  * While the page is incomplete, offer any visible videos right now and wait
- * for a load reply before the next count, without holding up the popup.
+ * for a load reply before the next count, without delaying the first response.
  */
 export async function activate(
   tabId: number,
@@ -125,11 +118,15 @@ export async function activate(
     const send = (id: number, msg: ToContent) => sendTo<ContentReplies['pc/count']>(tabId, msg, id);
     const action: ToContent = { type: 'pc/activate' };
     if (isHttpUrl(srcUrl)) action.srcUrl = srcUrl;
-    const replies = await Promise.all(frames.map((id) => send(id, frameId === undefined ? { type: 'pc/count' } : action)));
+    // Only a lone top document can decide without comparing choices in other frames.
+    const single = results.length === 1 && frames[0] === 0 && !srcUrl;
+    const replies = await Promise.all(frames.map((id) =>
+      send(id, frameId === undefined ? { type: 'pc/count', ...(single && { single }) } : action),
+    ));
     const total = replies.reduce((n, r) => n + (r?.videos ?? 0), 0);
     const loading = replies.findIndex((r) => r?.loading);
     const open = replies.findIndex((r) => r?.open);
-    if (frameId !== undefined) answered(replies);
+    if (frameId !== undefined || replies[0]?.handled) answered(replies);
     else if (open >= 0 || (total === 1 && loading < 0)) {
       if (open >= 0) await dismiss(tabId);
       const i = open >= 0 ? open : replies.findIndex((r) => r?.videos);
@@ -167,12 +164,14 @@ export async function activate(
   }
 }
 
-// --- failure badge (shortcut and context menu have no popup to show the reason) ----
+// --- failure badge (toolbar, shortcut and context menu) ----
 
 /** Tabs showing the failure badge, mirrored in chrome.storage.session so a restarted worker still clears them. */
 const FLAGGED_KEY = 'pc.flagged';
 let flagged = new Set<number>();
-const flaggedRestored: Promise<void> = chrome.storage.session.get(FLAGGED_KEY)
+// A cold toolbar wake can inject first. Restore once, when a badge or tab event needs it.
+let restoring: Promise<void> | undefined;
+const restoreFlags = () => restoring ??= chrome.storage.session.get(FLAGGED_KEY)
   .then((r) => {
     const ids = (r as Record<string, unknown>)[FLAGGED_KEY];
     if (Array.isArray(ids)) flagged = new Set(ids.filter(isId));
@@ -180,7 +179,7 @@ const flaggedRestored: Promise<void> = chrome.storage.session.get(FLAGGED_KEY)
   .catch(() => undefined);
 
 async function setFlagged(tabId: number, on: boolean): Promise<void> {
-  await flaggedRestored;
+  await restoreFlags();
   if (flagged.has(tabId) === on) return;
   if (on) flagged.add(tabId);
   else flagged.delete(tabId);
@@ -198,7 +197,7 @@ const loads = new Map<number, number>();
 function onTabUpdated(tabId: number, info: chrome.tabs.TabChangeInfo): void {
   if (info.status !== 'loading') return;
   loads.set(tabId, (loads.get(tabId) ?? 0) + 1);
-  void flaggedRestored.then(() => (flagged.has(tabId) ? badge(tabId) : undefined));
+  void restoreFlags().then(() => (flagged.has(tabId) ? badge(tabId) : undefined));
 }
 
 async function badge(tabId: number, error?: string): Promise<void> {
@@ -213,7 +212,7 @@ async function badge(tabId: number, error?: string): Promise<void> {
   }
 }
 
-/** Shortcut and context menu: like activate(), but a failure is shown on the toolbar button. */
+/** Toolbar, shortcut and context menu: like activate(), but a failure is shown on the toolbar button. */
 async function activateShown(tabId: number, opts?: { frameId?: number; srcUrl?: string }): Promise<void> {
   const load = loads.get(tabId);
   const r = await activate(tabId, opts);
@@ -221,11 +220,6 @@ async function activateShown(tabId: number, opts?: { frameId?: number; srcUrl?: 
   if (r.ok || loads.get(tabId) !== load) return;
   // From here on a new load finds the tab flagged and clears the badge itself.
   await badge(tabId, r.error);
-}
-
-async function activeTabId(): Promise<number | undefined> {
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  return tab?.id;
 }
 
 // --- messages ----------------------------------------------------------------------
@@ -244,12 +238,21 @@ async function openHandoff(sender: chrome.runtime.MessageSender): Promise<Reply<
   }
 }
 
+/**
+ * "Work on all sites" as it applies to the sender: never in a frame of a blocked host, nor in any frame of a
+ * tab showing one, an allowed player embedded there included (R8). The settings page is a top-level extension document.
+ */
+async function allSitesFor(sender: chrome.runtime.MessageSender): Promise<boolean> {
+  return !isBlockedUrl(sender.url) && !isBlockedUrl(sender.tab?.url) && await isAllSites() &&
+    (!sender.tab || eligible(sender.tab.id!, sender.frameId!, sender.documentId));
+}
+
 async function handle(msg: Incoming, sender: chrome.runtime.MessageSender): Promise<Reply<ToWorker['type']>> {
   switch (msg.type) {
     case 'pc/activate-frame': {
       // Only boot.js (the hover pill) sends this, and it runs only with "Work on all sites". A page
       // loaded before the user turned that off still has it: without the grant its pill does nothing.
-      if (!(await isAllSites())) return { ok: false, error: t('stopNeedsAllSites') } satisfies Reply<'pc/activate-frame'>;
+      if (!(await allSitesFor(sender))) return { ok: false, error: t('stopNeedsAllSites') } satisfies Reply<'pc/activate-frame'>;
       return activate(sender.tab!.id!, { frameId: sender.frameId!, srcUrl: msg.srcUrl });
     }
     case 'pc/inject-engine': {
@@ -267,17 +270,12 @@ async function handle(msg: Incoming, sender: chrome.runtime.MessageSender): Prom
       // Only what the asking document itself requested (and entries with no document id). Nothing
       // without the grant, also in the moment after it is removed and before the registry is cleared.
       return {
-        candidates: (await isAllSites()) ? await registryGet(sender.tab!.id!, sender.frameId!, sender.documentId) : [],
+        candidates: (await allSitesFor(sender)) ? await registryGet(sender.tab!.id!, sender.frameId!, sender.documentId) : [],
       } satisfies Reply<'pc/registry-get'>;
     case 'pc/status':
-      // The popup asks for status as it opens: it now shows the state, so the badge goes.
-      if (sender.tab === undefined) {
-        void activeTabId()
-          .then((id) => (id === undefined ? undefined : badge(id)))
-          .catch(() => undefined);
-      }
       return {
-        allSites: await isAllSites(),
+        // boot.js stops listening on "false".
+        allSites: await allSitesFor(sender),
         // The hand-off address is the only setting: a build without the hand-off neither reads nor stores it.
         settings: __PC_HANDOFF__ ? await readSettings() : { ...DEFAULT_SETTINGS },
         target: BUILD_TARGET,
@@ -286,8 +284,6 @@ async function handle(msg: Incoming, sender: chrome.runtime.MessageSender): Prom
       return { allSites: await syncPower() } satisfies Reply<'pc/power-changed'>;
     case 'pc/open-handoff':
       return __PC_HANDOFF__ ? openHandoff(sender) : ({ ok: false } satisfies Reply<'pc/open-handoff'>);
-    case 'pc/activate-tab':
-      return (await activate(msg.tabId)) satisfies Reply<'pc/activate-tab'>;
     case 'pc/picked': {
       // Every frame of the tab; the sender has already ended its own picking, so it ignores this.
       await dismiss(sender.tab!.id!);
@@ -320,13 +316,18 @@ chrome.runtime.onInstalled.addListener(() => {
   void syncPower();
 });
 
-chrome.runtime.onStartup.addListener(() => void syncPower());
-chrome.permissions.onAdded.addListener(() => void syncPower());
-chrome.permissions.onRemoved.addListener(() => void syncPower());
+const refreshPower = () => void syncPower();
+chrome.runtime.onStartup.addListener(refreshPower);
+chrome.permissions.onAdded.addListener(refreshPower);
+chrome.permissions.onRemoved.addListener(refreshPower);
+
+chrome.action.onClicked.addListener((tab) => {
+  if (tab.id !== undefined) void activateShown(tab.id);
+});
 
 chrome.commands.onCommand.addListener(async (command, tab) => {
   if (command !== COMMAND) return;
-  const tabId = tab?.id ?? (await activeTabId());
+  const tabId = tab?.id ?? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id;
   if (tabId !== undefined) await activateShown(tabId);
 });
 

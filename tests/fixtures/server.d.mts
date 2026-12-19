@@ -24,6 +24,8 @@ export interface FixtureServer {
   close(): Promise<void>;
 }
 export interface FixtureServerOptions {
+  /** Transform only the first partial response to fetch, leaving video requests alone. */
+  firstFetchRange?: import('node:stream').Transform;
   port?: number;
   cors?: boolean;
   /** false: send Access-Control-Allow-Origin but expose only the safelisted response headers. */

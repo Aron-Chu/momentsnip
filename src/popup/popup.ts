@@ -1,37 +1,12 @@
-/**
- * Toolbar popup: "Clip a video on this page" and the sentence under it, the
- * "Work on all sites" switch, the shortcut, the links to the website and, only in
- * builds with the editor hand-off, Tiltup (the editor address, behind "Set up Tiltup").
- */
-import { SETTINGS_KEY, type WorkerReplies } from '../shared/contracts';
+/** Options is a normal extension tab. It never reads or targets a video tab. */
+import { POWER, SETTINGS_KEY, type WorkerReplies } from '../shared/contracts';
 import { SITE_LINKS } from '../shared/site';
 import { handoffEditorUrl, readSettings } from '../shared/settings';
 import { t } from '../shared/i18n';
 
 const COMMAND = 'clip-video';
-const POWER: chrome.permissions.Permissions = { origins: ['<all_urls>'], permissions: ['webRequest', 'downloads'] };
 const SAVED_MS = 2500;
-/** Pages Chrome never lets an extension script, whatever it is granted. */
-const STORE_HOSTS = ['chromewebstore.google.com', 'microsoftedge.microsoft.com'];
-
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-
-/** A page Momentsnip can't run on: the status says so and the switch never rewrites it. */
-let restricted = false;
-
-export function isRestrictedUrl(url: string | undefined): boolean {
-  if (!url) return false; // unknown: let the worker try and report what happened
-  let u: URL;
-  try {
-    u = new URL(url);
-  } catch {
-    return false;
-  }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:' && u.protocol !== 'file:') return true;
-  const host = u.hostname.toLowerCase();
-  if (STORE_HOSTS.includes(host)) return true;
-  return host === 'chrome.google.com' && u.pathname.startsWith('/webstore');
-}
 
 /** '' (clear) and http(s) URLs are valid; anything else is null. */
 function parseHandoff(raw: string): string | null {
@@ -68,35 +43,15 @@ function setMsg(id: string, text: string, tone: 'ok' | 'bad' | '' = ''): void {
   else delete el.dataset.tone;
 }
 
-// --- primary ------------------------------------------------------------------
-
-function wireClip(tabId: number | undefined): void {
-  const btn = $<HTMLButtonElement>('clip');
-  if (restricted || tabId === undefined) btn.setAttribute('aria-disabled', 'true');
-  btn.addEventListener('click', async () => {
-    if (btn.getAttribute('aria-disabled') === 'true' || btn.getAttribute('aria-busy') === 'true') return;
-    btn.setAttribute('aria-busy', 'true');
-    setMsg('status', t('popupFinding'));
-    const r = await send<'pc/activate-tab'>({ type: 'pc/activate-tab', tabId });
-    btn.removeAttribute('aria-busy');
-    if (r?.ok) {
-      window.close();
-      return;
-    }
-    const status = $('status');
-    status.textContent = r?.error || t('popupActivateFailed');
-    status.dataset.tone = 'bad';
-  });
-}
-
 // --- "Work on all sites" --------------------------------------------------------
 
-/** The switch, its help (what it adds, or the access it holds and how to remove it) and the status under the button. */
+/** The switch, its help (what it adds, or the access it holds and how to remove it) and the toolbar instructions. */
 function reflectSwitch(on: boolean): void {
   $('all').setAttribute('aria-checked', String(on));
+  setText('access-label', t(on ? 'popupAccessOn' : 'popupAccessOff'));
+  setText('all-summary', t(on ? 'popupGrantOn' : 'popupGrantOff'));
   setText('all-hint', t(on ? 'popupAllSitesOn' : 'popupAllSitesAdds'));
-  const status = $('status');
-  if (!restricted && status.dataset.tone !== 'bad') status.textContent = t(on ? 'popupStatusAllSites' : 'popupStatusOnClick');
+  setText('status', t(on ? 'popupStatusAllSites' : 'popupStatusOnClick'));
 }
 
 function wireSwitch(): void {
@@ -105,6 +60,7 @@ function wireSwitch(): void {
   sw.addEventListener('click', () => {
     if (busy) return;
     busy = true;
+    sw.setAttribute('aria-busy', 'true');
     const turnOn = sw.getAttribute('aria-checked') !== 'true';
     setMsg('all-msg', '');
     // Called synchronously inside the click: Chrome only shows the prompt during a user gesture.
@@ -118,6 +74,7 @@ function wireSwitch(): void {
         if (!done) setMsg('all-msg', t(turnOn ? 'popupAllSitesDenied' : 'popupAllSitesOff'), 'bad');
       })
       .finally(() => {
+        sw.removeAttribute('aria-busy');
         busy = false;
       });
   });
@@ -218,7 +175,19 @@ async function showShortcut(): Promise<void> {
   } catch {
     // Reported as "no shortcut".
   }
-  setText('shortcut', keys ? t('popupShortcut', keys) : t('popupShortcutNone'));
+  const button = $('shortcut');
+  if (keys) {
+    const cap = document.createElement('kbd');
+    cap.textContent = keys;
+    button.replaceChildren(t('popupShortcut', keys).replace(keys, ''), cap);
+  } else button.textContent = t('popupShortcutNone');
+  button.onclick = async () => {
+    try {
+      await chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+    } catch {
+      setText('shortcut-msg', t('popupShortcutHelp'));
+    }
+  };
 }
 
 // --- links to the website ----------------------------------------------------------
@@ -247,23 +216,39 @@ function applyLocale(): void {
 async function start(): Promise<void> {
   applyLocale();
   setText('title', t('popupTitle'));
-  setText('clip', t('popupClipButton'));
+  document.title = t('popupTitle');
   setText('all-label', t('popupAllSites'));
   setText('rights', t('rightsLine'));
   setText('privacy', t('privacyLine'));
+  // Chrome owns the list. Never read download history or retain a second copy.
+  setText('downloads', t('popupDownloads'));
+  setText('files-hint', t('popupFilesHint'));
+  $('downloads').onclick = async () => {
+    try {
+      await chrome.tabs.create({ url: 'chrome://downloads/' });
+    } catch {
+      setText('files-hint', t('popupDownloadsHelp'));
+    }
+  };
   showLinks();
 
-  const [tabs, status] = await Promise.all([
-    chrome.tabs.query({ active: true, currentWindow: true }).catch(() => [] as chrome.tabs.Tab[]),
-    send<'pc/status'>({ type: 'pc/status' }),
-  ]);
-  const tab = tabs[0];
-  restricted = isRestrictedUrl(tab?.url || tab?.pendingUrl);
-  if (restricted) setText('status', t('popupRestricted'));
-
-  wireClip(tab?.id);
-  reflectSwitch(status?.allSites ?? false);
+  const status = await send<'pc/status'>({ type: 'pc/status' });
+  reflectSwitch(status?.allSites ?? await chrome.permissions.contains(POWER).catch(() => false));
   wireSwitch();
+  // This tab stays open while the user changes a shortcut or site access in Chrome.
+  const refresh = () => {
+    void showShortcut();
+    if (!$('all').hasAttribute('aria-busy')) {
+      void chrome.permissions.contains(POWER).then((on) => {
+        if (!$('all').hasAttribute('aria-busy')) reflectSwitch(on);
+      }).catch(() => undefined);
+    }
+  };
+  window.addEventListener('focus', refresh);
+  // Closing Chrome's shortcut tab can reveal Options without a window focus event.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refresh();
+  });
   if (__PC_HANDOFF__) wireUrl(status ? status.settings.handoffUrl : (await readSettings()).handoffUrl);
   await showShortcut();
   document.body.dataset.ready = '';

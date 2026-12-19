@@ -83,7 +83,7 @@ export interface Palette {
   lit: string;
   /** Ticks outside it: neutral grey, so the selection is the only lime on the field. */
   dim: string;
-  hatch: string;
+  gap: string;
   wash: string;
   edge: string;
   mark: string;
@@ -102,14 +102,14 @@ export interface Palette {
 
 /**
  * Every meaningful mark is at least 3:1 on the bar's warm ink ground (rgb(36 28 33), and the glass of it over a
- * white page). Lime (the one accent, --sc-accent) means "selected"; everything else is a warm grey. Only the hatch
- * means "not loaded": tick colour never depends on what is buffered.
+ * white page). Lime (the one accent, --sc-accent) means "selected"; everything else is a warm grey. Only the base marks
+ * mean "not loaded": tick colour never depends on what is buffered.
  */
 export const DARK: Palette = {
   forced: false,
   lit: '#e8ff5a',
   dim: '#8a7a74',
-  hatch: 'rgba(185,170,161,.22)',
+  gap: '#8c7c76',
   wash: 'rgba(232,255,90,.08)',
   edge: '#e8ff5a',
   mark: '#b9aaa1',
@@ -132,7 +132,7 @@ export function forcedPalette(text: string, gray: string, hi: string, canvas: st
     forced: true,
     lit: hi,
     dim: text,
-    hatch: text,
+    gap: text,
     wash: 'transparent',
     edge: hi,
     mark: text,
@@ -150,7 +150,7 @@ export function forcedPalette(text: string, gray: string, hi: string, canvas: st
   };
 }
 
-const RULER = [0.5, 0.62, 0.78, 1] as const;
+const RULER = [0.25, 0.45, 0.72, 1] as const;
 
 // cubic-bezier(.16,1,.3,1) is close to an exponential ease-out; this keeps the bundle free of a bezier solver.
 const expo = (k: number): number => (k >= 1 ? 1 : (1 - Math.pow(2, -10 * k)) / (1 - 1 / 1024));
@@ -258,7 +258,7 @@ export function createTimeline(
   function layoutSlots(m: FieldMap): void {
     const key = `${W}|${m.view.start}|${m.view.end}`;
     if (key === slotKey) return;
-    slots = barLayout(m, ticksFor(span(m.view) / m.width));
+    slots = barLayout(m, ticksFor(span(m.view) / m.width), 10);
     slotKey = key;
   }
 
@@ -272,8 +272,8 @@ export function createTimeline(
     const xb = edgeX(m, 'end');
     const fieldBottom = G.base;
 
-    // Unloaded stretches: hatched, so "not loaded" never relies on faint colour alone.
-    drawHatch(c, m);
+    // Only the selected interval needs an indication of unbuffered media.
+    drawGaps(c, m, xa, xb);
 
     // Selection wash under the bars.
     if (pal.wash !== 'transparent') {
@@ -345,46 +345,30 @@ export function createTimeline(
       c.fill();
     }
 
-    drawRail(c);
+    if (isZoomed(viewTo, scene.ws, scene.we) || viewK.ms) drawRail(c);
     drawLabels(c, m);
   }
 
-  function drawHatch(c: CanvasRenderingContext2D, m: FieldMap): void {
-    const v = m.view;
-    // Unloaded = the complement of buffered, inside the view.
-    const spans: [number, number][] = [];
-    let t = v.start;
-    const sorted = [...scene.buffered].sort((p, q) => p[0] - q[0]);
-    for (const [s, e] of sorted) {
-      if (e <= t) continue;
-      if (s > t) spans.push([t, Math.min(s, v.end)]);
-      t = Math.max(t, e);
-      if (t >= v.end) break;
-    }
-    if (t < v.end) spans.push([t, v.end]);
+  /** A broken baseline under the selected ticks signals an unbuffered interval, even in forced colours. */
+  function drawGaps(c: CanvasRenderingContext2D, m: FieldMap, left: number, right: number): void {
+    if (right <= left) return;
     c.save();
-    c.strokeStyle = pal.hatch;
-    // Forced colours: thin, sparse lines in the text colour, so "not loaded" differs from the Highlight
-    // selection by pattern and lightness, not only by hue (in some themes GrayText and Highlight are both bright).
-    const step = pal.forced ? 12 : 6;
-    c.lineWidth = pal.forced ? 1 : 1.4;
-    for (const [s, e] of spans) {
-      const x0 = xOf(m, s);
-      const x1 = xOf(m, e);
-      if (x1 - x0 < 1) continue;
-      c.save();
-      c.beginPath();
-      c.rect(x0, G.fieldTop, x1 - x0, G.base - G.fieldTop);
-      c.clip();
-      c.beginPath();
-      const h = G.base - G.fieldTop;
-      for (let x = Math.floor(x0 / step) * step - h; x < x1; x += step) {
-        c.moveTo(x, G.base);
-        c.lineTo(x + h, G.fieldTop);
-      }
-      c.stroke();
-      c.restore();
+    c.setLineDash([3, 4]);
+    c.strokeStyle = pal.gap;
+    c.lineWidth = 2;
+    c.beginPath();
+    const gapTo = (x: number): void => {
+      if (x <= left) return;
+      c.moveTo(left, G.base + 3);
+      c.lineTo(Math.min(right, x), G.base + 3);
+    };
+    for (const [start, end] of scene.buffered) {
+      gapTo(xOf(m, start));
+      left = Math.max(left, xOf(m, end));
+      if (left >= right) break;
     }
+    gapTo(right);
+    c.stroke();
     c.restore();
   }
 
@@ -407,7 +391,7 @@ export function createTimeline(
     fill(scene.buffered, pal.loaded);
     fill(scene.played, pal.played);
     fill([[a.x, b.x]], pal.sel);
-    if (isZoomed(viewTo, scene.ws, scene.we) || viewK.ms) {
+    {
       const v = view();
       const x0 = xOf(r, v.start);
       const x1 = xOf(r, v.end);

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ClipError, ENGINE_GLOBAL } from '../../src/shared/contracts';
 import { chromeDeps } from '../../src/content/deps';
 
@@ -90,5 +90,27 @@ describe('chromeDeps: a lost extension (#20)', () => {
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ClipError);
     expect((err as ClipError).code).toBe('stale');
+  });
+});
+
+describe('chromeDeps: the host checked against the blocked list (R8)', () => {
+  const at = (href: string, ancestors: string[]): string => {
+    vi.stubGlobal('window', globalThis);
+    vi.stubGlobal('top', globalThis);
+    vi.stubGlobal('origin', new URL(href).origin);
+    vi.stubGlobal('location', { href, hostname: new URL(href).hostname, ancestorOrigins: ancestors });
+    return chromeDeps().hostname();
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('a frame inside a blocked page answers with that page host, so an explicit start stops there too', () => {
+    expect(at('http://player.test/embed', ['null'])).toBe('blocked.localhost');
+    expect(at('http://player.test/embed', ['http://www.blocked.localhost'])).toBe('www.blocked.localhost');
+    expect(at('http://player.test/embed', ['http://site.test', 'http://blocked.localhost:8080'])).toBe('blocked.localhost');
+  });
+
+  it('a top page, or a frame whose pages are all allowed, answers with its own host', () => {
+    expect(at('http://site.test/watch', [])).toBe('site.test');
+    expect(at('http://player.test/embed', ['http://site.test'])).toBe('player.test');
   });
 });

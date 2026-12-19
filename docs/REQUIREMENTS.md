@@ -14,8 +14,8 @@ file, now: 4:30 to 5:00, not the two-hour VOD.
 Today that means a whole-file downloader (slow, heavy, needs a helper app),
 then a trim in an editor. Momentsnip makes it **two clicks and one drag**:
 
-1. Click the video's **Clip** button (or the toolbar button, `Alt+Shift+C`, or
-   right-click → "Clip a section").
+1. Click the video's **Clip** button (or the toolbar button, a keyboard
+   shortcut, or right-click → "Clip a section").
 2. Drag across an animated timeline of the video's length. The video shows the
    frame under the handle while you drag.
 3. Click **Save clip**. Only the bytes for that range are downloaded, and an MP4
@@ -56,19 +56,28 @@ they have the right to use.
   to use."
 - **R5 — Least privilege.** Install asks for no site access. `activeTab` gives
   access to the tab the user invoked Momentsnip on. "Work on all sites" is an
-  optional, revocable grant made from the popup. It asks for all sites and the
-  downloads permission in one Chrome prompt, so the popup names both of
+  optional, revocable grant made from the settings page. It asks for all sites and the
+  downloads permission in one Chrome prompt, so the settings page names both of
   Chrome's lines ("read and change all your data on all websites", "manage
-  your downloads") before and while it is on.
+  your downloads") before and while it is on. In the 18 Dec candidate the
+  summary always names both grants and the disclosure gives the full text.
+  Verify both states and the native prompt independently before sign-off.
 - **R6 — Lightweight.** Nothing is injected anywhere until the user invokes
   Momentsnip (or turns on "Work on all sites", which adds one ≤ 3 KB gzipped
   listener script with no timers or polling). Budgets in §7.
 - **R7 — Private.** No analytics, no network calls except the media requests for
-  the clip itself, no remote code, no account. The popup's Help, Privacy and
+  the clip itself, no remote code, no account. The settings page’s Help, Privacy and
   Report a problem links open the website in a new tab only when clicked.
 - **R8 — Store-safe build.** The `store` build refuses to run on hosts in
   `BLOCKED_HOSTS` (YouTube domains to start with) and says why. The `dev` build
-  has an empty list. Which list ships is the owner's decision.
+  has an empty list. Which list ships is the owner's decision. With "Work on all
+  sites" on, boot.js is registered with `excludeMatches` for every blocked host
+  and its subdomains (and an older registration is updated to it), boot.js keeps
+  its own host check (trailing dots), the worker answers "off" to a frame of a
+  blocked host or of a tab showing one, and the request registry drops, before
+  any write, a response whose address or initiator is blocked, a response of a
+  request redirected from a blocked address, and any response in a tab showing
+  a blocked page.
 
 ## 3. Scope
 
@@ -76,16 +85,16 @@ they have the right to use.
 
 | # | Feature |
 |---|---|
-| F1 | Invoke on the current tab: toolbar button, `Alt+Shift+C`, context menu on a video. |
+| F1 | Invoke on the current tab with one toolbar click, the `clip-video` command, context menu on a video, page or frame. The manifest suggests `Alt+Shift+C`, but Chrome may leave the command unassigned (it did on unpacked loads), so no text promises a default: the settings page shows the current shortcut or how to set one. |
 | F2 | Video picker: one eligible video opens the bar at once; several get an outline and a Clip pill each. Eligible = visible, at least 200×112 px, has a duration or is live with a seekable window. |
 | F3 | Clip bar: timeline, drag-to-select range, two handles, live seek preview, in/out/duration readout, mode label, Save, Close. Full keyboard and screen-reader support. |
 | F4 | Source detection: `currentSrc`, `<source>` tags, resource timing, and (with "Work on all sites") a request registry kept by the service worker (at most 100 tabs, 16 frames a tab, 20 entries a frame; fMP4 segments under a known playlist's folder are not stored, unless that folder is the host root; a page is offered only the media its own document requested, never a late response of the page before it). Best variant is picked automatically; a quality menu only appears when there is more than one height. |
 | F5 | Fast copy engine: HLS (TS and fMP4, AES-128, separate audio groups) and progressive MP4/MOV → MP4, no re-encode, frame-exact trim via edit list, progress and cancel. |
-| F6 | Recorder fallback: `captureStream()` + `MediaRecorder` → MP4 where the browser can record it (current Chrome), WebM otherwise; real time, restores the player's time, pause state, volume and rate afterwards. Video bitrate is set from the size: width × height × fps × 0.08, between 2.5 and 8 Mbit/s (fps from the track, 24–60, else 30); audio 128 kbit/s. |
+| F6 | Recorder fallback: `captureStream()` + `MediaRecorder` → WebM for blob players to tolerate resolution changes, otherwise MP4 when supported or WebM; real time, restores the player's time, pause state, volume and rate afterwards. Video bitrate is set from the size: width × height × fps × 0.08, between 2.5 and 8 Mbit/s (fps from the track, 24–60, else 30); audio 128 kbit/s. |
 | F7 | DRM and blocked-host stops (R3, R8). |
 | F8 | Save: `clip-<page-title>-<in>-<out>.mp4` to Downloads; a toast with the file name. The toast says "Saved" only when Chrome reports the download complete (an extension save); a save from the page says "Download started", because the page cannot see how the download ends. The developer build adds "Open Tiltup" (the editor address + `/editor#snip`) when a Tiltup address is set; the store build has no hand-off (§3, not in v0.1). |
-| F9 | Popup: "Clip a video on this page" and the line under it (off: when Momentsnip looks at the tab; on: "Or hover a video for its Clip button."), the "Work on all sites" switch with the access it asks for or holds, the shortcut, the rights and privacy lines, and the Help, Privacy and Report a problem links (`momentsnip.com/go/...`, defined once in `src/shared/site.ts`). The developer build adds Tiltup (the editor address, behind "Set up Tiltup", with where Open Tiltup goes and Edit / Remove). |
-| F10 | "Work on all sites" (optional permissions): Clip pill appears when hovering any video, embedded players in cross-origin iframes work, sources the page itself cannot read (no CORS) are copied from the extension, and detection uses real request data. |
+| F9 | Right-click the toolbar icon and choose **Options**. Settings opens in a tab with invocation instructions, the optional access switch and disclosure, the shortcut, rights and privacy notes, and Help, Privacy and Report a problem links from `src/shared/site.ts`. Only the developer build includes the Tiltup address and its edit and removal controls. |
+| F10 | "Work on all sites" (optional permissions): Reload tabs already open after granting access. The Clip pill appears when hovering an eligible video, embedded players in cross-origin iframes work, sources the page itself cannot read (no CORS) are copied from the extension, and detection uses real request data. Measured in Chrome for Testing 151 (Dec 2026): after the grant, Chrome delivers no request events to the extension until its next restart, so until then the registry stays empty and detection uses the page's own sources. Turning it off removes a Clip button already shown on an open page (`pc/off`). |
 
 ### Not in v0.1
 
@@ -93,7 +102,7 @@ they have the right to use.
 - The Tiltup hand-off in the store build: Tiltup is not open yet, so only the
   developer build has it.
 - Direct upload to Tiltup (the hand-off is "save, then choose the file").
-- A list of saved clips in the popup.
+- A list of saved clips in the settings page.
 - Live-edge clipping beyond the player's seekable window, re-encoding,
   cropping, captions, GIF export, Firefox/Edge packaging, mobile.
 
@@ -162,7 +171,7 @@ Gzip limits sit about 5 % above the measured store build (`BUDGETS` in
 | `engine.js` (Mediabunny MP4 + HLS, loaded on first Save) | ≤ 150 KB gzip; the only copy of the engine |
 | Offscreen host (`offscreen.js` + `offscreen.html`, loads `content/engine.js` for "Work on all sites") | ≤ 1 KB gzip |
 | Service worker | ≤ 7 KB gzip, event-driven, no keep-alive |
-| Popup | ≤ 4.5 KB gzip including CSS and HTML |
+| Settings | ≤ 4.5 KB gzip including CSS and HTML |
 | Time from invoke to bar interactive | ≤ 150 ms on a mid laptop |
 | Timeline drag | 60 fps; one `requestAnimationFrame` loop that stops when idle |
 | Memory while clipping | output size + ~50 MB |
@@ -188,9 +197,10 @@ Runtime dependencies: Mediabunny only (MPL-2.0, unmodified, notice shipped).
 Stub (owner decisions, 9 and 17 Dec 2026): a warm ink ground (`#241c21`, the
 toolbar icon's ink) with barely coloured warm greys, paper text, and one lime
 accent `#e8ff5a` (ink `#0b0d00` on it) used only for Save and the selection.
-Save is a lime ticket stub with notched ends; dotted perforations mark off
-sections. Orange `#ff895e` is the mascot mark and, in the menu, the band behind
-the name, which holds an ink Clip stub and ends in a torn edge; the menu has no
+The 18 Dec candidate replaces the original notched Save and Clip ends with
+rounded corners, pending visual acceptance. Dotted section dividers stay.
+Orange `#ff895e` is the mascot mark and the menu band behind the name.
+The band holds an ink Clip button and ends in a torn edge. The menu has no
 lime. No violet. Amber, red and green carry meaning only (recording, error,
 saved). The bar and the pill use system fonts only and read on bright and
 dark pages, over video and in forced colours. The StreamPulse extension's
@@ -214,7 +224,7 @@ release, and everything outside the range dimmed. Details:
 5. The same for a progressive MP4 with the index at the end: ≤ 25 % of the file
    fetched for a 15 s range of 120 s.
 6. A page whose media cannot be read falls back to recording, labelled
-   "Real-time recording", and produces a playable file (MP4, or WebM on browsers that cannot record MP4) of the right length
+   "Real-time recording", and produces a playable file (WebM for blob players, MP4 or WebM otherwise) of the right length
    ± 0.5 s.
 7. A video with `mediaKeys` set shows the protected message and offers no save
    or record action.
@@ -255,7 +265,8 @@ release, and everything outside the range dimmed. Details:
 - While Momentsnip shows over a fullscreen video, the player's own controls
   cannot be clicked.
 - DASH video is recorded, not copied.
-- The store build is turned off on the sites in the blocked-host list.
+- The store build is turned off for one video service, including its players
+  embedded on other pages (the blocked-host list: its four addresses, R8).
 - With Work on all sites on, a frame that has a bar (or the picker's pills or
   a notice) open shows no hover Clip button on its other videos until that
   closes. Right-click → "Clip a section" on another video still moves the bar

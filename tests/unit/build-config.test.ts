@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -15,7 +15,7 @@ const root = new URL('../../', import.meta.url);
 function emitted(): string[] {
   const out = cfg.ENTRIES.map(([, dest]) => dest);
   for (const [src, dest] of cfg.STATIC) {
-    const files = src.includes('.')
+    const files = statSync(new URL(src, root)).isFile()
       ? [dest]
       : (readdirSync(fileURLToPath(new URL(src, root)), { recursive: true }) as string[]).map((f) =>
           [dest, f.replace(/\\/g, '/')].filter((p) => p !== '.').join('/'),
@@ -24,6 +24,10 @@ function emitted(): string[] {
   }
   return out.filter((f) => /\.(m?js|html)$/.test(f));
 }
+
+it('includes the license and notice at the root of the extension', () => {
+  expect(cfg.STATIC).toEqual(expect.arrayContaining([['LICENSE', 'LICENSE'], ['NOTICE', 'NOTICE']]));
+});
 
 describe('size budgets (#43)', () => {
   it('cover every bundle and page the build emits, the offscreen host included', () => {

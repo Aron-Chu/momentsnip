@@ -30,9 +30,10 @@ the range feel from the BrainChat combined graph.
    **the selection**. The Momentsnip mark is the toolbar icon's orange
    `#ff895e` (§2): a brand mark and, in the menu, the band behind the name;
    never an action or a state. Other colour is meaning: amber for recording and
-   warnings, red for errors, green for saved. Shapes come from a ticket: Save
-   and the menu's Clip button are stubs with notched ends, and dotted
-   perforations mark off sections. This departs from the StreamPulse rule that
+   warnings, red for errors, green for saved. The 18 Dec release candidate
+   keeps the ticket edge on the menu and dotted section dividers. Save and
+   Clip use ordinary rounded corners in place of the original notched ends.
+   This refinement is pending visual acceptance. This departs from the StreamPulse rule that
    violet is the mark; the system font and the extension's curves and
    durations stay.
 
@@ -77,7 +78,7 @@ The `--sc-*` set lives on `.L` inside the shadow root (`src/ui/styles.ts`):
   dotted perforations are decoration, not marks, and sit lower (white at .28,
   about 2.4:1; the notice's at .14).
   `tests/unit/styles.test.ts` and the palette tests in `view.test.ts` check
-  this, keep the popup's dark text and status tokens equal to the bar's, and
+  this, keep the settings page’s dark text and status tokens equal to the bar's, and
   fail on any violet colour in the UI sources.
 - The Momentsnip mark is the mascot of `static/icons/icon.svg` without its
   tile, redrawn at 16 px with the toolbar icon's two clear eyes
@@ -87,7 +88,7 @@ The `--sc-*` set lives on `.L` inside the shadow root (`src/ui/styles.ts`):
   7.12:1 on the solid bar, 5.64:1 on the pill over white
   (`tests/unit/styles.test.ts`). Orange is the mark and the menu's band; lime
   stays the colour of the selected range and Save, and the menu has no lime.
-  The popup shows the icon itself (`icon-48.png`).
+  The settings page shows the icon itself (`icon-48.png`).
 - The toolbar icon is the mascot in `#241c21` on an orange `#ff895e` rounded
   tile. `scripts/make-icons.mjs` renders the PNGs: 16 px from
   `scripts/icon-16.svg`, 32 and 48 px filling their canvas, and the 128 px
@@ -154,7 +155,7 @@ saved. The brand name is not shown in the bar; the mark is.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│ overview rail (whole video: loaded · played · selection · view window) │  4 px, 16 px hit
+│ zoom only (whole video:     loaded · played · selection · view window) │  4 px, 16 px hit
 │ ╷╷╷╷│╷╷╷╷│╷╷╷╷│╷╷╷╷│╷╷╷╷┃┃┃┃┃┃┃┃┃┃┃┃┃┃┃╷╷╷╷│╷╷╷╷│╷╷╷╷│╷╷╷╷│╷╷╷╷│╷╷╷╷│ │  ruler ticks (canvas)
 │ 0:00      0:15      0:30  ⟦       ⟧  1:00      1:15      1:30     2:00 │  ruler labels
 ├────────────────────────────────────────────────────────────────────────┤
@@ -163,15 +164,16 @@ saved. The brand name is not shown in the bar; the mark is.
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Overview rail:** the whole selectable window at all times. Layers, bottom
+- **Overview rail:** the whole selectable window while zoomed. Layers, bottom
   to top: track, loaded (`video.buffered`), played (`video.played`), the
   selection, and, when the field is zoomed, a bracket for the visible window.
   Dragging it pans the field.
 - **Bar field (one canvas):** an honest time ruler drawn as 1 px hairline
-  ticks, one per ~5 px, heights by tick level only (major / mid / minor from a
+  ticks, one per ~10 px, heights by tick level only (major / mid / minor from a
   1-2-5 ladder chosen for the current zoom). It never imitates a waveform.
-  Ticks are warm grey (`#8a7a74`) outside the selection. Unloaded stretches
-  are hatched, never just faded below 3:1. HLS segment boundaries and chapter
+  Ticks are warm grey (`#8a7a74`) outside the selection. A dashed baseline
+  marks unbuffered portions of the selection without changing tick contrast.
+  HLS segment boundaries and chapter
   starts are 1.5 px marks on the baseline, ≥ 3:1. The playhead is a thin white
   needle with a dark halo, so it stays apart from lime ticks.
 - **Selection:** a lime wash (`rgba(232,255,90,.08)`) with radius 8 under the
@@ -207,12 +209,9 @@ saved. The brand name is not shown in the bar; the mark is.
 - **Type:** system UI with tabular numerals. Labels 12 px, values 13 px/600,
   the length 15 px/600 in `--sc-text`, set apart from Out by a 2 px dotted
   perforation (`--sc-border-hi`).
-- **Save clip:** the one lime button (`--sc-accent`, ink label), shaped as a
-  ticket stub: radius 6, at least 120 px wide, with a 6 px half-round notch cut
-  out of each end (a CSS `mask`). The notches would clip an outer focus ring,
-  so Save's ring is ink and drawn 5 px inside its edge (17.6:1 on lime). In
-  forced colours the mask is dropped: Save is a plain `Highlight` button with
-  a `CanvasText` ring outside it. While saving
+- **Save clip:** the one lime button (`--sc-accent`, ink label), with the same rounded
+  corners and outside focus ring as the other controls. In forced colours
+  Save uses a `Highlight` fill with a `CanvasText` outer ring. While saving
   or recording the button turns dark olive (`#2a2d18`, label `#f4f6dc`) and a
   3 px lime bar along its bottom edge grows left to right with real engine
   progress, so the label `Saving 42 %` never sits on lime; Close swaps in
@@ -234,19 +233,17 @@ saved. The brand name is not shown in the bar; the mark is.
   centre of the viewport. Moving from one stop to another updates the sentence.
 - **Toast** (saved): inside the bar's message row, in place of the rights line,
   under a 2 px dotted perforation (`--sc-border`) with 2 px of space below it,
-  so the bar does not grow. It says "Saved <file> to Downloads." only when
+  so the bar does not grow. It says "Saved <file>. Find it in Downloads." only when
   Chrome reported the download complete (a save the extension made); a save
   made from the page only hands the file to the browser and cannot see how the
-  download ends, so it says "Download started: <file>." and the screen reader
-  hears "Download started." The symbol follows the same rule: a green check
+  download ends, so it says "Download started: <file>. Check Downloads." and the screen reader
+  hears "Download started. Check Downloads." The symbol follows the same rule: a green check
   only for a download Chrome reported complete, a neutral arrow for a started
   one; an interrupted download ends as a notice, never as saved. The file name
   is cut with an ellipsis and its full name is in the title; under 480 px the
   sentence flows over several lines. In the developer build, with a Tiltup
-  address set, it reads "Saved <file>. Open Tiltup, then choose the file."
-  (after a started download: "Download started for <file>. When it finishes,
-  choose the file in Tiltup.") with the Open Tiltup action, a quiet bordered
-  button. The store build has no hand-off, so no toast offers it. The sentence is the same for every clip length. A toast
+  address set, both messages direct the user to Downloads and explain that
+  they must choose the file in Tiltup. Open Tiltup is a quiet bordered button. The store build has no hand-off, so no toast offers it. The sentence is the same for every clip length. A toast
   without actions clears after 6 s (not while hovered or focused); a toast
   with an action stays until the next state change, range edit or close.
 
@@ -266,8 +263,7 @@ One `requestAnimationFrame` loop drives the canvas and handle transforms; it
 reads layout first, writes after, writes DOM text and ARIA only when values
 change, and stops when idle. Canvas DPR is capped at 2 and re-measured on
 resize. `prefers-reduced-motion`: no movement, tick grow-in or zoom
-animation; fades stay. The popup follows the same rule: the switch knob and
-the button press do not move, colour fades stay.
+animation; fades stay. Settings also disables switch movement when reduced motion is on.
 
 ## 6. The picker
 
@@ -305,39 +301,36 @@ ends, to Save. Save uses `aria-disabled` + `aria-describedby` (never the
 `disabled` attribute) when the range is invalid.
 
 Sliders: `aria-valuemin/max` reflect the real limits (window, 1 s minimum, the
-mode's maximum), `aria-valuetext` is a spoken time. Keys per REQUIREMENTS §5,
+mode's maximum), `aria-valuetext` is a spoken time. The ready message and each
+slider's title explain the arrow keys and Esc. The Close tooltip also shows Esc.
+Keys per REQUIREMENTS §5,
 plus `Enter` to save and `Esc` to cancel a drag, then close. Progress is
 announced in quarters; duration changes politely, debounced 500 ms. Focus rings
 are real outlines (`--sc-focus`, offset 2 px), visible on programmatic focus.
 
 Forced colors: system colours throughout, including the canvas (redraw with
 `CanvasText` / `Highlight` when `(forced-colors: active)` matches). There the
-not-loaded hatch is sparse 1 px `CanvasText` diagonals, so it is never
-mistaken for the `Highlight` selection, and Save is a plain `Highlight`
-button without notches, its ring outside. RTL pages:
+dashed baseline uses system colours. Save keeps its outer focus ring.
+RTL pages:
 the timeline container is `direction: ltr`; the text rows may mirror.
 
-## 8. Popup
+## 8. Settings
 
-320 px wide, the same warm tokens as the bar (`--pp-*`, warm ink by default,
-paper `#faf9f4` with `prefers-color-scheme: light`). From the top, on an orange
-band (`#ff895e`, the toolbar icon's tile, in both schemes): the icon
-(`icon-48.png` at 28 px) and the name in ink, 16 px/800; the primary button
-"Clip a video on this page", an ink stub with 7 px notched ends (44 px, 48 px on
-touch), the first thing keyboard focus reaches, and under it, in ink, one
-sentence: with Work on all sites off, "Momentsnip looks at a tab
-only when you click this button or use the shortcut."; with it on, "Or hover a
-video for its Clip button." The band ends in a torn edge, a row of half-holes
-in the page colour. Then one 8 px radius card (with a 2 px ink edge on paper)
-holding the "Work on
-all sites" switch (its label turns it too; the hit area is 44 × 32 px, 44 × 44
-on touch) with its help. Off: "Adds a Clip button to videos and helps with
-embedded players. Chrome will ask to read and change all your data on all
-websites and to manage your downloads." On: "Momentsnip can read and change all
-your data on all websites and manage your downloads until you turn this off."
-The switch asks Chrome for all sites and downloads in one prompt, so the help
-names both of Chrome's lines, and the access is said once, here, not again
-under the button. Then, below a 2 px dotted perforation, the shortcut; the rights line and "Clips stay on this
+A toolbar click starts clipping immediately. Right-clicking the icon and
+choosing **Options** opens a dedicated tab. Its centered ticket uses up to
+512 px including side gutters, with dark ink or light paper according to
+system preferences. The orange band carries the 28 px mark, a 21 px heading
+and a short explanation of toolbar activation. The perforated edge leads
+into the access controls. The first focus target is the **Work on all sites**
+switch. Its label also toggles it. The hit area is 44 × 32 px or 44 × 44 on
+touch. The visible summary names both all-sites access and downloads
+before and during use. The disclosure (“What Chrome will ask” or “What
+Momentsnip can access”) includes Chrome’s full wording and the lifetime
+of video addresses. It also describes the switch for assistive technology.
+The optional grant still requires Chrome’s prompt.
+Below the card, the shortcut button opens Chrome’s extension shortcuts
+page. It shows assigned keys as keycaps or offers to set a shortcut.
+The footer includes the rights line and "Clips stay on this
 computer."; and a quiet row of three links, Help, Privacy and Report a
 problem, in the footer's grey, underlined, 24 px tall targets, each opening its
 `https://momentsnip.com/go/...` address in a new tab (`SITE_LINKS` in
@@ -350,11 +343,8 @@ address field opens behind them and says it wants the base address. The store
 build leaves this group, its styles and its messages out
 (`dropHandoff` and `HANDOFF_MESSAGES` in `scripts/build-config.mjs`).
 
-The menu has no lime: lime is the bar's Save and selection. The Clip stub is
-ink `#241c21` on the band (7.12:1) with a paper label (15.8:1); its notches
-would clip an outer ring, so its focus ring is paper, drawn 5 px inside. The
-name and the sentence are ink on orange (7.12:1); a status that went wrong is
-`#6b1a1a` (5.03:1). The switch's on track is paper with an ink knob in dark and
+Lime stays on the clip bar’s Save action and selection. The heading and
+instructions use ink on orange (7.12:1). The switch's on track is paper with an ink knob in dark and
 ink with a paper knob in light. The off track and the URL field's edge are warm
 grey at 3:1 or more on the card in both schemes (3.67:1 dark, 4.40:1 light).
 The focus ring is white at .9 in dark and ink in light.

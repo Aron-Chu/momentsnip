@@ -115,7 +115,7 @@ test('after the service worker is stopped, the registry and the boot.js registra
   server.resetLog();
   await stopExtensionWorker(popup, session.extensionId);
 
-  // Reopening the popup wakes the worker (it asks for pc/status); nothing touches the HLS tab.
+  // Reopening settings wakes the worker (it asks for pc/status); nothing touches the HLS tab.
   await popup.reload();
   await popup.locator('body[data-ready]').waitFor({ state: 'attached' });
   // A new instance: what the old one held in memory is gone.

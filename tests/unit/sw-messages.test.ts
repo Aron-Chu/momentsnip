@@ -44,15 +44,16 @@ function makeChrome(session: Record<string, unknown> = {}) {
       sendMessage: vi.fn(async (..._a: unknown[]): Promise<unknown> => undefined),
       create: vi.fn(async () => ({})),
       query: vi.fn(async () => [{ id: 9 }]),
-      get: vi.fn(async (id: number): Promise<{ id: number; url?: string }> => ({ id, url: 'https://site.test/watch' })),
+      get: vi.fn(async (id: number): Promise<{ id: number; url?: string; active?: boolean; pendingUrl?: string }> => ({ id, url: 'https://site.test/watch' })),
     },
     action: {
+      onClicked: event(),
       setBadgeText: vi.fn(async (_d: { tabId: number; text: string }) => undefined),
       setTitle: vi.fn(async (_d: { tabId: number; title: string }) => undefined),
     },
     extension: { isAllowedFileSchemeAccess: vi.fn(async () => false) },
     scripting: {
-      executeScript: vi.fn(async () => []),
+      executeScript: vi.fn(async (options: { func?: unknown }) => options.func ? [{ result: ['https://player.test', 'https://site.test'] }] as never[] : []),
       getRegisteredContentScripts: vi.fn(async () => []),
       registerContentScripts: vi.fn(async () => undefined),
       unregisterContentScripts: vi.fn(async () => undefined),
@@ -80,8 +81,8 @@ beforeEach(async () => {
 });
 afterEach(() => delete (globalThis as any).chrome);
 
-const popup = { id: EXT_ID, url: BASE + 'popup/popup.html' };
-const page = { id: EXT_ID, url: 'https://site.test/watch', tab: { id: 5 } as chrome.tabs.Tab, frameId: 2 };
+const options = { id: EXT_ID, url: BASE + 'popup/popup.html', tab: { id: 22 }, frameId: 0 };
+const page = { documentId: 'doc', id: EXT_ID, url: 'https://site.test/watch', tab: { id: 5 } as chrome.tabs.Tab, frameId: 2 };
 
 /** Sends through the registered onMessage listener; resolves with the reply, or 'ignored'. */
 function send(msg: unknown, sender: object): Promise<unknown> {
@@ -94,6 +95,7 @@ function send(msg: unknown, sender: object): Promise<unknown> {
 describe('registration', () => {
   it('registers listeners at top level and creates the video menu on install', () => {
     expect(chrome.runtime.onMessage.listeners.size).toBeGreaterThanOrEqual(1);
+    expect(chrome.action.onClicked.listeners.size).toBe(1);
     expect(chrome.commands.onCommand.listeners.size).toBe(1);
     expect(chrome.runtime.onConnect.listeners.size).toBe(1);
     chrome.runtime.onInstalled.fire({ reason: 'install' });
@@ -111,30 +113,28 @@ describe('registration', () => {
 describe('message validation', () => {
   it('ignores other extensions and malformed messages', async () => {
     expect(await send({ type: 'pc/status' }, { id: 'someone-else', url: 'chrome-extension://x/' })).toBe('ignored');
-    expect(await send(null, popup)).toBe('ignored');
-    expect(await send('pc/status', popup)).toBe('ignored');
-    expect(await send({ type: 'pc/unknown' }, popup)).toBe('ignored');
-    expect(await send({ source: 'offscreen', type: 'progress', id: 'x', fraction: 0.5 }, popup)).toBe('ignored');
+    expect(await send(null, options)).toBe('ignored');
+    expect(await send('pc/status', options)).toBe('ignored');
+    expect(await send({ type: 'pc/unknown' }, options)).toBe('ignored');
+    expect(await send({ source: 'offscreen', type: 'progress', id: 'x', fraction: 0.5 }, options)).toBe('ignored');
   });
 
-  it('rejects bad tab ids', () => {
-    for (const tabId of [-1, 1.5, '3', Number.NaN, Infinity, undefined]) {
-      expect(sw.parseMessage({ type: 'pc/activate-tab', tabId })).toBeNull();
+  it('does not accept tab activation by message even from settings', async () => {
+    expect(await send({ type: 'pc/activate-tab', tabId: 7 }, options)).toBe('ignored');
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+  });
+
+  it('accepts grant updates only from the top-level settings document', async () => {
+    for (const sender of [{ ...options, frameId: 1 }, { ...options, url: BASE + 'offscreen/offscreen.html' }, { ...page, frameId: 0 }]) {
+      expect(await send({ type: 'pc/power-changed' }, sender)).toBe('ignored');
     }
-    expect(sw.parseMessage({ type: 'pc/activate-tab', tabId: 3, extra: 'x' })).toEqual({
-      type: 'pc/activate-tab',
-      tabId: 3,
-    });
-  });
-
-  it('keeps popup-only messages away from content scripts', async () => {
     expect(await send({ type: 'pc/activate-tab', tabId: 1 }, page)).toBe('ignored');
     expect(await send({ type: 'pc/power-changed' }, page)).toBe('ignored');
     expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
   });
 
   it('requires a frame for frame-scoped messages', async () => {
-    expect(await send({ type: 'pc/inject-engine' }, popup)).toBe('ignored');
+    expect(await send({ type: 'pc/inject-engine' }, options)).toBe('ignored');
     expect(await send({ type: 'pc/registry-get' }, { ...page, frameId: undefined })).toBe('ignored');
   });
 });
@@ -154,9 +154,19 @@ describe('handlers', () => {
     chrome.tabs.sendMessage.mock.calls.map(([tab, msg, opts]) => [tab, msg, (opts as { frameId: number } | undefined)?.frameId]);
   const ofType = (type: string) => sent().filter(([, m]) => (m as { type: string }).type === type);
 
+  it('a single top document can handle the toolbar count without a second message', async () => {
+    chrome.scripting.executeScript.mockResolvedValueOnce([{ frameId: 0 }] as never);
+    chrome.tabs.sendMessage.mockResolvedValueOnce({ videos: 1, tooSmall: 0, handled: true } as never);
+    expect(await sw.activate(7)).toEqual({ ok: true });
+    expect(sent()).toEqual([[7, { type: 'pc/count', single: true }, 0]]);
+  });
+
   it('toolbar: counts every frame, then opens the bar only in the frame with the only video', async () => {
     frames({ 0: { videos: 0, tooSmall: 0 }, 4: { videos: 1, tooSmall: 0 } });
-    expect(await send({ type: 'pc/activate-tab', tabId: 7 }, popup)).toEqual({ ok: true });
+    chrome.action.onClicked.fire({ id: 7 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(chrome.tabs.query).not.toHaveBeenCalled();
+    expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1);
     expect(chrome.scripting.executeScript).toHaveBeenCalledWith({
       target: { tabId: 7, allFrames: true },
       injectImmediately: true,
@@ -170,7 +180,7 @@ describe('handlers', () => {
   });
 
   it.each(['empty', 'second', 'only', 'cancelled', 'navigated'] as const)(
-    'does not hold the popup open for a slow frame (%s)',
+    'does not delay activation for a slow frame (%s)',
     async (scenario) => {
       const initial = scenario === 'only' ? 0 : 1;
       const counts = [
@@ -297,12 +307,12 @@ describe('handlers', () => {
     expect(sent().at(-1)).toEqual([7, { type: 'pc/activate', mode: 'open' }, 0]);
   });
 
-  it('pc/picked from a frame ends picking in every frame of its tab; never from the popup', async () => {
+  it('pc/picked from a frame ends picking in every frame of its tab; never from settings', async () => {
     expect(await send({ type: 'pc/picked' }, page)).toEqual({ ok: true });
     expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1);
     expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(5, { type: 'pc/cancel-picking' });
     chrome.tabs.sendMessage.mockClear();
-    expect(await send({ type: 'pc/picked' }, popup)).toBe('ignored');
+    expect(await send({ type: 'pc/picked' }, options)).toBe('ignored');
     expect(chrome.tabs.sendMessage).not.toHaveBeenCalled();
     // A tab whose frames are gone is not an error.
     chrome.tabs.sendMessage.mockRejectedValueOnce(new Error('Could not establish connection'));
@@ -311,7 +321,7 @@ describe('handlers', () => {
 
   it('activate-frame activates the sender frame only, from a page', async () => {
     state.granted = true;
-    chrome.scripting.executeScript.mockResolvedValueOnce([{ frameId: 2 }] as never);
+
     chrome.tabs.sendMessage.mockResolvedValueOnce({ videos: 1, tooSmall: 0 } as never);
     expect(await send({ type: 'pc/activate-frame', srcUrl: 'https://cdn.test/v.mp4' }, page)).toEqual({ ok: true });
     expect(chrome.scripting.executeScript).toHaveBeenCalledWith({
@@ -320,7 +330,7 @@ describe('handlers', () => {
     });
     expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(5, { type: 'pc/activate', srcUrl: 'https://cdn.test/v.mp4' }, { frameId: 2 });
     expect(sw.parseMessage({ type: 'pc/activate-frame', srcUrl: 'javascript:1' })).toEqual({ type: 'pc/activate-frame' });
-    expect(await send({ type: 'pc/activate-frame' }, popup)).toBe('ignored');
+    expect(await send({ type: 'pc/activate-frame' }, options)).toBe('ignored');
   });
 
   it('activate-frame does nothing without the all-sites grant (a pill from a page loaded before it was removed)', async () => {
@@ -415,15 +425,42 @@ describe('handlers', () => {
     });
   });
 
+  it('a frame of a blocked site, or any frame of a tab showing one, gets no Clip button, no registry and no activation (R8)', async () => {
+    // What this worker saw for tab 5 frame 2 while the grant was on.
+    ({ chrome, state } = makeChrome({ 'pc.registry': [[5, [[2, [{ url: 'https://cdn.test/v.mp4', kind: 'mp4' }]]]]] }));
+    (globalThis as any).chrome = chrome;
+    vi.resetModules();
+    sw = await import('../../src/background/sw');
+    state.granted = true;
+    // The unit build blocks blocked.localhost (vitest.config.ts).
+    const blockedFrame = { ...page, url: 'https://player.blocked.localhost/embed/1' };
+    const inBlockedTab = { ...page, tab: { id: 5, url: 'https://BLOCKED.localhost./watch' } as chrome.tabs.Tab };
+    for (const sender of [blockedFrame, inBlockedTab]) {
+      expect(await send({ type: 'pc/status' }, sender)).toMatchObject({ allSites: false });
+      expect(await send({ type: 'pc/registry-get' }, sender)).toEqual({ candidates: [] });
+      expect(await send({ type: 'pc/activate-frame', srcUrl: 'https://cdn.test/v.mp4' }, sender)).toEqual({
+        ok: false,
+        error: 'stopNeedsAllSites',
+      });
+    }
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+    // Positive control: the same frame on an allowed page.
+    const allowed = { ...page, tab: { id: 5, url: 'https://site.test/watch' } as chrome.tabs.Tab };
+    expect(await send({ type: 'pc/status' }, allowed)).toMatchObject({ allSites: true });
+    expect(await send({ type: 'pc/registry-get' }, allowed)).toEqual({
+      candidates: [expect.objectContaining({ url: 'https://cdn.test/v.mp4' })],
+    });
+  });
+
   it('status reports grant, settings and build target', async () => {
     state.sync['pc.settings'] = { handoffUrl: 'https://rf.test' };
-    expect(await send({ type: 'pc/status' }, popup)).toEqual({
+    expect(await send({ type: 'pc/status' }, options)).toEqual({
       allSites: false,
       settings: { handoffUrl: 'https://rf.test' },
       target: 'dev',
     });
     state.sync['pc.settings'] = { handoffUrl: 'javascript:alert(1)' };
-    expect(await send({ type: 'pc/status' }, popup)).toMatchObject({ settings: { handoffUrl: '' } });
+    expect(await send({ type: 'pc/status' }, options)).toMatchObject({ settings: { handoffUrl: '' } });
   });
 
   it('opens the hand-off editor only for an http(s) URL', async () => {
@@ -436,9 +473,21 @@ describe('handlers', () => {
     expect(chrome.tabs.create).toHaveBeenCalledWith({ url: 'https://rf.test/app/editor#snip', openerTabId: 5 });
   });
 
+  it('changing the grant from settings never injects an unrelated tab, even with a stale prepare field', async () => {
+    expect(sw.parseMessage({ type: 'pc/power-changed', prepare: 7 })).toEqual({ type: 'pc/power-changed' });
+    await send({ type: 'pc/power-changed', prepare: 7 }, options);
+    state.granted = true;
+    chrome.permissions.onAdded.fire();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await send({ type: 'pc/status' }, options)).toMatchObject({ allSites: true });
+    expect(chrome.scripting.registerContentScripts).toHaveBeenCalled();
+    expect(chrome.tabs.get).not.toHaveBeenCalled();
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+  });
+
   it('power-changed re-syncs and reports the grant', async () => {
     state.granted = true;
-    expect(await send({ type: 'pc/power-changed' }, popup)).toEqual({ allSites: true });
+    expect(await send({ type: 'pc/power-changed' }, options)).toEqual({ allSites: true });
     expect(chrome.scripting.registerContentScripts).toHaveBeenCalledTimes(1);
   });
 });
@@ -480,10 +529,12 @@ describe('context menu and shortcut', () => {
   it('the shortcut command name matches the manifest', async () => {
     const { readFileSync } = await import('node:fs');
     const manifest = JSON.parse(readFileSync(new URL('../../manifest.base.json', import.meta.url), 'utf8'));
+    expect(manifest.action).not.toHaveProperty('default_popup');
+    expect(manifest.options_ui).toEqual({ page: 'popup/popup.html', open_in_tab: true });
     expect(Object.keys(manifest.commands)).toContain('clip-video');
   });
 
-  it('a failed shortcut or menu click shows a badge and the reason; success, popup open and navigation clear it', async () => {
+  it('a failed shortcut or menu click shows a badge and the reason; success and navigation clear it', async () => {
     chrome.scripting.executeScript.mockRejectedValueOnce(new Error('Cannot access a chrome:// URL'));
     chrome.commands.onCommand.fire('clip-video', { id: 7 });
     await settle();
@@ -497,16 +548,17 @@ describe('context menu and shortcut', () => {
     expect(badge().at(-1)).toEqual({ tabId: 7, text: '' });
     expect(chrome.action.setTitle).toHaveBeenLastCalledWith({ tabId: 7, title: 'actionTitle' });
 
-    // A failed context-menu click too; opening the popup on that tab clears it.
+    // A failed context-menu click too; settings do not clear it.
     chrome.scripting.executeScript.mockRejectedValueOnce(new Error('boom'));
     chrome.contextMenus.onClicked.fire({ menuItemId: 'pc-clip-video', frameId: 0 }, { id: 7 });
     await settle();
     expect(badge().at(-1)).toEqual({ tabId: 7, text: '!' });
     expect(chrome.action.setTitle).toHaveBeenLastCalledWith({ tabId: 7, title: 'popupActivateFailed' });
-    chrome.tabs.query.mockResolvedValueOnce([{ id: 7 }]);
-    await send({ type: 'pc/status' }, popup);
+    await send({ type: 'pc/status' }, options);
     await settle();
-    expect(badge().at(-1)).toEqual({ tabId: 7, text: '' });
+    expect(badge().at(-1)).toEqual({ tabId: 7, text: '!' });
+    chrome.tabs.onUpdated.fire(7, { status: 'loading' });
+    await settle();
 
     // Navigating the tab clears it; other updates and other tabs leave it.
     chrome.scripting.executeScript.mockRejectedValueOnce(new Error('boom'));
@@ -573,10 +625,23 @@ describe('context menu and shortcut', () => {
     expect(state.session['pc.flagged']).toEqual([]);
   });
 
-  it('a failed popup activation leaves the badge alone (the popup shows the reason)', async () => {
+  it('ignores a toolbar click without a tab id and never retargets another tab', () => {
+    chrome.action.onClicked.fire({});
+    expect(chrome.tabs.query).not.toHaveBeenCalled();
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+  });
+
+  it('shows a toolbar failure and clears it on the next successful toolbar click', async () => {
     chrome.scripting.executeScript.mockRejectedValueOnce(new Error('boom'));
-    expect(await send({ type: 'pc/activate-tab', tabId: 7 }, popup)).toEqual({ ok: false, error: 'popupActivateFailed' });
-    expect(chrome.action.setBadgeText).not.toHaveBeenCalledWith({ tabId: 7, text: '!' });
+    chrome.action.onClicked.fire({ id: 7 });
+    await settle();
+    expect(badge()).toEqual([{ tabId: 7, text: '!' }]);
+    expect(chrome.action.setTitle).toHaveBeenLastCalledWith({ tabId: 7, title: 'popupActivateFailed' });
+    chrome.tabs.sendMessage.mockResolvedValueOnce({ videos: 1, tooSmall: 0, handled: true });
+    chrome.action.onClicked.fire({ id: 7 });
+    await settle();
+    expect(badge().at(-1)).toEqual({ tabId: 7, text: '' });
+    expect(chrome.action.setTitle).toHaveBeenLastCalledWith({ tabId: 7, title: 'actionTitle' });
   });
 });
 
@@ -650,4 +715,22 @@ describe('ext-clip validation', () => {
     expect(port.disconnect).toHaveBeenCalled();
     expect(port.onMessage.listeners.size).toBe(0);
   });
+});
+
+it.each(['toolbar', 'shortcut'])('dispatches a cold %s activation before any settings or badge read', async (entry) => {
+  chrome.scripting.executeScript.mockResolvedValueOnce([{ frameId: 0 }] as never);
+  chrome.tabs.sendMessage.mockResolvedValueOnce({ videos: 1, tooSmall: 0, handled: true });
+  if (entry === 'toolbar') chrome.action.onClicked.fire({ id: 7 });
+  else chrome.commands.onCommand.fire('clip-video', { id: 7 });
+
+  // No await here. A worker with the tab in hand can inject in the event turn.
+  expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1);
+  expect(chrome.tabs.query).not.toHaveBeenCalled();
+  expect(chrome.storage.sync.get).not.toHaveBeenCalled();
+  expect(chrome.storage.session.get).not.toHaveBeenCalled();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1);
+  expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(7, { type: 'pc/count', single: true }, { frameId: 0 });
+  expect(chrome.storage.session.get).toHaveBeenCalledWith('pc.flagged');
+  expect(chrome.tabs.sendMessage.mock.invocationCallOrder[0]).toBeLessThan(chrome.storage.session.get.mock.invocationCallOrder[0]!);
 });

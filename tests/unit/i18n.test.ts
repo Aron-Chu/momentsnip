@@ -14,7 +14,7 @@ modeRecord rightsLine stopDrm stopBlockedHost stopNoVideo stopTooSmall stopNeeds
 noticeNetwork noticeUnsupported noticeInterrupted noticeTooShort noticeTooLong noticeCancelled toastSaved toastStarted toastStartedHandoff ariaStarted
 actionRecordInstead actionRetry actionContinueFull actionOpenHandoff actionDismiss ariaGroup ariaStart ariaEnd
 ariaDuration labelIn labelOut labelDuration labelQuality qualityBest savingProgress recordingProgress
-recordingHint popupTitle popupClipButton popupAllSites popupAllSitesAdds popupHandoffLabel
+recordingHint popupTitle popupStatusOnClick popupStatusAllSites popupAllSites popupAllSitesAdds popupHandoffLabel
 popupHandoffHint popupShortcut`.split(/\s+/);
 
 describe('messages.json', () => {
@@ -72,13 +72,13 @@ describe('t() without extension APIs', () => {
 
 describe('the English catalog, read like chrome.i18n.getMessage', () => {
   it('substitutes named placeholders and positional subs', () => {
-    expect(getMessage('toastSaved', 'clip-a-0m01s-0m31s.mp4')).toBe('Saved clip-a-0m01s-0m31s.mp4 to Downloads.');
+    expect(getMessage('toastSaved', 'clip-a-0m01s-0m31s.mp4')).toBe('Saved clip-a-0m01s-0m31s.mp4. Find it in Downloads.');
     expect(getMessage('ariaDuration', ['0:12', '0:41', '29 seconds'])).toBe('Start 0:12, end 0:41, 29 seconds.');
     expect(getMessage('noticeTooLong', '5 min')).toBe('Clips can be up to 5 min long in this mode. Make the range shorter.');
     expect(getMessage('savingProgress', '42')).toBe('Saving 42%');
   });
   it('fills missing subs with nothing, like Chrome', () => {
-    expect(getMessage('toastSaved')).toBe('Saved  to Downloads.');
+    expect(getMessage('toastSaved')).toBe('Saved . Find it in Downloads.');
   });
   it('is case-insensitive about keys, like Chrome', () => {
     expect(getMessage('BARSAVE')).toBe('Save clip');

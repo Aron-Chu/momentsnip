@@ -99,6 +99,39 @@ test('a page on a blocked host shows the blocked message (check 8)', async () =>
   await expectHardStop(page, 'Momentsnip is turned off on this site in this version. Try a video on another site.');
 });
 
+test('an inaccessible player-sized frame nested in web components gets the access hint', async () => {
+  const page = await session.context.newPage();
+  await page.goto(`${server.url}/pages/blank.html`);
+  await page.evaluate(async () => {
+    const outer = document.body.appendChild(document.createElement('section')).attachShadow({ mode: 'open' });
+    const inner = outer.appendChild(document.createElement('div')).attachShadow({ mode: 'open' });
+    const frame = document.createElement('iframe');
+    frame.width = '360';
+    frame.height = '240';
+    const loaded = new Promise<void>((resolve) => frame.addEventListener('load', () => resolve(), { once: true }));
+    // e2e has access to every localhost origin. An opaque sandbox models an unreadable frame.
+    frame.setAttribute('sandbox', '');
+    frame.srcdoc = '<body>Embedded player</body>';
+    inner.appendChild(frame);
+    await loaded;
+    if (frame.contentDocument) throw Error('The fixture must be cross-origin');
+  });
+  expect(await activate(session, page)).toEqual({ ok: true });
+  await waitForBarKind(page, 'stop');
+  await expect(stopMessage(page)).toContainText('turn on Work on all sites');
+  expect(await reachableControls(page)).toEqual(['Close Momentsnip']);
+});
+
+for (const fixture of ['blank', 'tiny', 'two-videos']) {
+  test(`blocked host takes priority over player detection on ${fixture} (check 8)`, async () => {
+    const page = await session.context.newPage();
+    await page.goto(`http://blocked.localhost:${server.port}/pages/${fixture}.html`);
+    expect(await activate(session, page)).toEqual({ ok: true });
+    await expect(page.locator('momentsnip-pill')).toHaveCount(0);
+    await expectHardStop(page, 'Momentsnip is turned off on this site in this version. Try a video on another site.');
+  });
+}
+
 test('two videos: two pills; choosing the second opens the bar on it (check 11)', async () => {
   const page = await session.context.newPage();
   await page.goto(`${server.url}/pages/two-videos.html`);
