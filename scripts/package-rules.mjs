@@ -26,6 +26,10 @@ const SINKS = [
 export const DOC_ORIGINS = ['aomediacodec.github.io', 'www.w3.org', 'www.webmproject.org'];
 const DOC_ORIGIN_BUNDLES = ['content/engine.js'];
 
+/** The website's short addresses (SITE_LINKS in src/shared/site.ts), allowed only in the popup script that links to them. Never requested. */
+export const SITE_ORIGINS = ['momentsnip.com'];
+const SITE_ORIGIN_BUNDLES = ['popup/popup.js'];
+
 const REMOTE_ORIGIN = /\b(?:https?|wss?):\/\/([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g;
 
 /** Problems with network sinks and remote origins in one bundle (`name` relative to the package root). */
@@ -41,6 +45,7 @@ export function networkProblems(name, text) {
   for (const m of text.matchAll(REMOTE_ORIGIN)) {
     const host = m[1].toLowerCase();
     if (DOC_ORIGIN_BUNDLES.includes(name) && DOC_ORIGINS.includes(host)) continue;
+    if (SITE_ORIGIN_BUNDLES.includes(name) && SITE_ORIGINS.includes(host)) continue;
     out.push(`${name}: hard-coded remote origin ${JSON.stringify(m[0])} (R7)`);
   }
   return out;
@@ -83,12 +88,14 @@ const NOTE_CODE = [
  * Every check over the built JS and HTML text. `files` maps names relative to the package root
  * (e.g. "sw.js", "content/picker.js") to their text. `e2e`: the e2e builds' Playwright hooks are
  * allowed. `storeHosts`: the store BLOCKED_HOSTS every host-checking bundle must carry (null: not a
- * store build). Returns failures and review notes.
+ * store build). `dropped`: message keys the build left out of its catalog, which no bundle may still
+ * read. Returns failures and review notes.
  */
-export function validateBundles(files, { e2e = false, storeHosts = null } = {}) {
+export function validateBundles(files, { e2e = false, storeHosts = null, dropped = [] } = {}) {
   const problems = [];
   const notes = [];
   for (const [name, text] of Object.entries(files)) {
+    for (const key of dropped) if (text.includes(`"${key}"`)) problems.push(`${name}: reads message "${key}", which this build leaves out`);
     if (/[#@]\s*sourceMappingURL=/.test(text)) problems.push(`${name}: sourceMappingURL comment`);
     for (const [label, re] of FORBIDDEN_CODE) {
       for (const m of text.matchAll(re)) {
@@ -132,4 +139,29 @@ export function validateBundles(files, { e2e = false, storeHosts = null } = {}) 
     }
   }
   return { problems, notes };
+}
+
+/** Text a store user can read must not name the unreleased editor hand-off or a loopback address. */
+const NOT_STORE_TEXT = /tiltup|localhost|127\.0\.0\.1/i;
+
+/** Problems in the store build's catalog (`catalog`: the shipped messages.json) and pages (name -> text). */
+export function storeTextProblems(catalog, pages) {
+  const out = [];
+  for (const [key, v] of Object.entries(catalog)) {
+    if (NOT_STORE_TEXT.test(v?.message ?? '')) out.push(`messages.json "${key}" names the editor hand-off or a loopback address`);
+  }
+  for (const [name, text] of Object.entries(pages)) {
+    if (NOT_STORE_TEXT.test(text)) out.push(`${name} names the editor hand-off or a loopback address`);
+  }
+  return out;
+}
+
+/** THIRD-PARTY-NOTICES.txt must name exactly the bundles (`*.js` in `bundles`) that contain Mediabunny. */
+export function noticeProblems(notice, bundles) {
+  const named = new Set(notice.match(/\b[\w-]+(?:\/[\w-]+)*\.js\b/g) ?? []);
+  const carry = Object.keys(bundles).filter((n) => n.endsWith('.js') && /mediabunny/i.test(bundles[n]));
+  return [
+    ...[...named].filter((n) => !carry.includes(n)).map((n) => `THIRD-PARTY-NOTICES.txt names ${n}, which has no Mediabunny code`),
+    ...carry.filter((n) => !named.has(n)).map((n) => `${n} has Mediabunny code that THIRD-PARTY-NOTICES.txt does not name`),
+  ];
 }

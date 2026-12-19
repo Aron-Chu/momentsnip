@@ -100,7 +100,7 @@ test('a free mouse drag from 42 s to 57 s saves exactly that 15 s section', asyn
   const toast = page.locator('momentsnip-bar .toast');
   await expect(toast).toBeVisible();
   await expect(toast).not.toHaveAttribute('data-done', /.*/);
-  await expect(toast.locator('.tt')).toHaveText(`Download started: ${dl.suggestedFilename()}.`);
+  await expect(toast.locator('.tt')).toHaveText(`Download started: ${dl.suggestedFilename()}. Check Downloads.`);
   expect(await toast.locator('.ti path').getAttribute('d')).toBe(pathOf(DOWN));
   expect(pathOf(DOWN)).not.toBe(pathOf(CHECK));
 

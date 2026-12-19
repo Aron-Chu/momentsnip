@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -15,7 +15,7 @@ const root = new URL('../../', import.meta.url);
 function emitted(): string[] {
   const out = cfg.ENTRIES.map(([, dest]) => dest);
   for (const [src, dest] of cfg.STATIC) {
-    const files = src.includes('.')
+    const files = statSync(new URL(src, root)).isFile()
       ? [dest]
       : (readdirSync(fileURLToPath(new URL(src, root)), { recursive: true }) as string[]).map((f) =>
           [dest, f.replace(/\\/g, '/')].filter((p) => p !== '.').join('/'),
@@ -24,6 +24,10 @@ function emitted(): string[] {
   }
   return out.filter((f) => /\.(m?js|html)$/.test(f));
 }
+
+it('includes the license and notice at the root of the extension', () => {
+  expect(cfg.STATIC).toEqual(expect.arrayContaining([['LICENSE', 'LICENSE'], ['NOTICE', 'NOTICE']]));
+});
 
 describe('size budgets (#43)', () => {
   it('cover every bundle and page the build emits, the offscreen host included', () => {
@@ -62,5 +66,35 @@ describe('static files', () => {
   it('skips only files that exist, and keeps the source of the PNG icons out of the package', () => {
     expect(cfg.STATIC_SKIP).toContain('static/icons/icon.svg');
     for (const f of cfg.STATIC_SKIP) expect(existsSync(fileURLToPath(new URL(f, root))), f).toBe(true);
+  });
+});
+
+describe('the editor hand-off', () => {
+  const h = cfg as unknown as {
+    handoffFor(target: string): boolean;
+    defineFor(target: string): Record<string, string>;
+    HANDOFF_MESSAGES: string[];
+    dropHandoff(text: string): string;
+  };
+  const read = (f: string) => readFileSync(fileURLToPath(new URL(f, root)), 'utf8');
+
+  it('is only in the dev build', () => {
+    expect(['dev', 'store', 'e2e', 'e2e-power'].filter((t) => h.handoffFor(t))).toEqual(['dev']);
+    expect(h.defineFor('dev').__PC_HANDOFF__).toBe('true');
+    expect(h.defineFor('store').__PC_HANDOFF__).toBe('false');
+  });
+
+  it('a build without it ships no hand-off markup, styles or messages, and no text naming Tiltup or a loopback address', () => {
+    const html = h.dropHandoff(read('src/popup/popup.html'));
+    expect(html).not.toMatch(/make-|id="url|handoff/);
+    expect(html).toContain('id="all-msg"');
+    expect(html).toContain('</section>');
+    const css = h.dropHandoff(read('src/popup/popup.css'));
+    expect(css).not.toMatch(/\.pp-input|\.pp-link|handoff|hand-off/i);
+    expect(css).toContain('.pp-switch');
+    const catalog = JSON.parse(read('static/_locales/en/messages.json')) as Record<string, { message: string }>;
+    for (const key of h.HANDOFF_MESSAGES) expect(catalog[key], key).toBeDefined();
+    const kept = Object.entries(catalog).filter(([key]) => !h.HANDOFF_MESSAGES.includes(key));
+    expect(kept.filter(([, v]) => /tiltup|localhost|127\.0\.0\.1/i.test(v.message)).map(([key]) => key)).toEqual([]);
   });
 });

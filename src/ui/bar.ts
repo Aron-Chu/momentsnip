@@ -17,12 +17,13 @@ import { autoZoomTarget, centreOn, fullView, panBy, span, tOf, wheelFactor, zoom
 
 const HTML = `<div class="L"><section class="bar" data-kind="ready">
 <div class="tl"><canvas aria-hidden="true"></canvas><div class="grp" role="group">
-<div class="h" role="slider" tabindex="0" aria-orientation="horizontal"><i></i></div><div class="h" role="slider" tabindex="0" aria-orientation="horizontal"><i></i></div></div>
+<div class="h" role="slider" tabindex="0"><i></i></div><div class="h" role="slider" tabindex="0"><i></i></div></div>
 <button class="whole" type="button" hidden></button></div>
 <p class="stopm" hidden></p>
 <div class="row"><span class="brand">${MARK}</span>
+<button class="btn ico play" type="button">${PLAY}</button>
 <span class="ro"><span class="in"><i></i><bdi dir="ltr"></bdi></span><span class="out"><i></i><bdi dir="ltr"></bdi></span><span class="len"><i class="sr"></i><bdi dir="ltr"></bdi></span></span>
-<button class="btn ico play" type="button">${PLAY}</button><span class="qw"></span>
+<span class="qw"></span>
 <button class="btn pri save" type="button" aria-describedby="pc-mode pc-msg"><span class="fill"></span><span class="lbl"></span></button>
 <span class="end"><span class="btn quiet szc" aria-hidden="true"></span><button class="btn quiet cancel" type="button" hidden></button><button class="btn ico close" type="button">${CLOSE}</button></span></div>
 <div class="msgrow"><p class="msg" id="pc-msg"></p><span class="acts"></span><div class="toast" role="status" hidden><span class="ti"></span><span class="tt"></span><span class="acts tacts"></span></div></div>
@@ -46,7 +47,8 @@ export function createClipBar(model: BarModel, cb: BarCallbacks): ClipBar {
   const bar = q('.bar');
   const tlEl = q('.tl');
   const canvas = q<HTMLCanvasElement>('canvas');
-  const [hs, he] = Array.from(root.querySelectorAll<HTMLElement>('.h')) as [HTMLElement, HTMLElement];
+  const hs = q('.h');
+  const he = q('.h + .h');
   const whole = q<HTMLButtonElement>('.whole');
   const stopm = q('.stopm');
   const roIn = q('.in bdi');
@@ -59,7 +61,7 @@ export function createClipBar(model: BarModel, cb: BarCallbacks): ClipBar {
   const cancelBtn = q<HTMLButtonElement>('.cancel');
   const closeBtn = q<HTMLButtonElement>('.close');
   const msg = q('.msg');
-  const acts = q('.msgrow .acts');
+  const acts = q('.acts');
   const toast = q('.toast');
   const tt = q('.tt');
   const ti = q('.ti');
@@ -72,6 +74,8 @@ export function createClipBar(model: BarModel, cb: BarCallbacks): ClipBar {
   q('.grp').setAttribute('aria-label', t('ariaGroup'));
   hs.setAttribute('aria-label', t('ariaStart'));
   he.setAttribute('aria-label', t('ariaEnd'));
+  const keys = t('rangeKeys');
+  hs.title = he.title = keys;
   q('.in i').textContent = t('labelIn');
   q('.out i').textContent = t('labelOut');
   q('.len i').textContent = t('labelDuration');
@@ -87,11 +91,11 @@ export function createClipBar(model: BarModel, cb: BarCallbacks): ClipBar {
     play.title = name;
   };
   renderPlay();
-  cancelBtn.textContent = t('barCancel');
+
   // The layout depends only on the bar's width (DESIGN §4): Save and the Close/Cancel slot are as wide as
   // their longest label in this locale, so no state change moves anything. Sizers are aria-hidden and
   // drawn with ::before, so they are not in the accessible name or textContent.
-  q('.szc').dataset.a = t('barCancel');
+  q('.szc').dataset.a = cancelBtn.textContent = t('barCancel');
   const maxRec = formatTime(LIMITS.maxRecordClip);
   for (const s of [t('barSave'), t('savingStart'), t('savingProgress', '100'), t('recordingProgress', [maxRec, maxRec])]) {
     const sz = document.createElement('span');
@@ -126,15 +130,14 @@ export function createClipBar(model: BarModel, cb: BarCallbacks): ClipBar {
   let placed: { rect: DOMRectReadOnly; vw: number; vh: number } | null = null;
   let reveal = false;
   let destroyed = false;
-  const cache = new Map<Element, string>();
 
   const timeline = createTimeline(canvas, {
     reducedMotion: () => mqMotion.matches,
     onFrame: ({ xa, xb }) => {
       // Pills separate visually at tight ranges so they never overlap.
-      const gap = 16 - (xb - xa);
-      const pa = gap > 0 ? xa - gap / 2 : xa;
-      const pb = gap > 0 ? xb + gap / 2 : xb;
+      const offset = Math.max(0, 16 - (xb - xa)) / 2;
+      const pa = xa - offset;
+      const pb = xb + offset;
       const ta = `translateX(${pa.toFixed(1)}px)`;
       const tb = `translateX(${pb.toFixed(1)}px)`;
       if (hs.style.transform !== ta) hs.style.transform = ta;
@@ -144,10 +147,7 @@ export function createClipBar(model: BarModel, cb: BarCallbacks): ClipBar {
 
   // ---------------------------------------------------------------- helpers
   const setText = (el: Element, s: string): void => {
-    if (cache.get(el) !== s) {
-      cache.set(el, s);
-      el.textContent = s;
-    }
+    if (el.textContent !== s) el.textContent = s;
   };
   const setAttr = (el: Element, name: string, v: string | null): void => {
     if (v === null) el.removeAttribute(name);
@@ -181,7 +181,7 @@ export function createClipBar(model: BarModel, cb: BarCallbacks): ClipBar {
 
   // ---------------------------------------------------------------- range
   function readouts(r: ClipRange, hot: RangeEdge | null): void {
-    const opts = { tenths: true, forceHours: forceHours() };
+    const opts = { tenths: true, precise: true, forceHours: forceHours() };
     setText(roIn, formatTime(r.start, opts));
     setText(roOut, formatTime(r.end, opts));
     setText(roLen, formatDuration(r.end - r.start));
@@ -491,11 +491,7 @@ export function createClipBar(model: BarModel, cb: BarCallbacks): ClipBar {
     toastHold = false;
     armToast();
   });
-  on(toast, 'focusin', () => (toastHold = true));
-  on(toast, 'focusout', () => {
-    toastHold = false;
-    armToast();
-  });
+  // Only action buttons can take focus. Toasts with actions never time out (armToast).
 
   // ---------------------------------------------------------------- mode chip + quality menu
   let chipSig = '';
@@ -620,11 +616,14 @@ ${t(record ? 'modeRecordHint' : 'modeFastHint', formatDuration(m.range.end - m.r
 
   function renderMessage(): void {
     const s = m.state;
-    let text = t('rightsLine');
+    const hint = m.mode === 'record' && m.highResolution ? t('recordQualityHint') : keys;
+    let text = (locked() ? '' : hint + ' ') + t('rightsLine');
     let tone = '';
     const issue = lengthIssue(m.range);
     if (s.kind === 'notice') {
       text = s.message;
+      // Record instead starts immediately, without the ready-state quality tip.
+      if (m.highResolution && s.actions.some((a) => a.id === 'record-instead')) text += ' ' + t('recordQualityHint');
       tone = s.tone;
     } else if (s.kind === 'recording') {
       text = t('recordingHint');
@@ -635,10 +634,6 @@ ${t(record ? 'modeRecordHint' : 'modeFastHint', formatDuration(m.range.end - m.r
           ? t('noticeTooShort', formatDuration(LIMITS.minClip))
           : t('noticeTooLong', formatDuration(m.maxClip));
       tone = 'warn';
-    } else if (m.handoff && m.range.end - m.range.start > LIMITS.makeClip && !busyKind(s)) {
-      // A hint, not a check: the save goes ahead, Make keeps its own rules.
-      text = t('noticeMakeLimit');
-      tone = 'info';
     }
     setText(msg, text);
     setAttr(msg, 'data-tone', tone || null);
@@ -652,6 +647,7 @@ ${t(record ? 'modeRecordHint' : 'modeFastHint', formatDuration(m.range.end - m.r
         b.type = 'button';
         b.className = a.primary ? 'act primary' : 'act';
         b.dataset.id = a.id;
+        if (a.id === 'record-instead') b.setAttribute('aria-describedby', 'pc-msg');
         b.textContent = a.label;
         return b;
       }),
@@ -699,6 +695,8 @@ ${t(record ? 'modeRecordHint' : 'modeFastHint', formatDuration(m.range.end - m.r
 
       // A new notice or stop replaces the one shown (e.g. DRM found after a blocked-host stop): re-render it too.
       if (kind !== prevKind || ((s.kind === 'notice' || s.kind === 'stop') && prevState?.kind === s.kind)) {
+        // A previous failure no longer describes the active action.
+        if (s.kind !== 'stop' && (s.kind !== 'notice' || s.tone === 'info')) alertEl.textContent = '';
         if (s.kind === 'notice') renderActions(acts, s.actions);
         else acts.replaceChildren();
         clearToast();
@@ -744,17 +742,14 @@ ${t(record ? 'modeRecordHint' : 'modeFastHint', formatDuration(m.range.end - m.r
   function showToast({ filename, actions, confirmed }: Extract<BarState, { kind: 'saved' }>): void {
     const marker = '\u0001';
     // With the hand-off, say what to do with the file: the editor does not pick it up by itself.
-    const handoff = actions.some((a) => a.id === 'open-handoff');
-    // Longer than Make takes: say so instead of "drop the file in". A hint; Make keeps its own rules.
-    const long = handoff && m.range.end - m.range.start > LIMITS.makeClip;
+    const handoff = __PC_HANDOFF__ && actions.some((a) => a.id === 'open-handoff');
     // "Saved" only when Chrome reported the download complete; a page-side save only knows the browser took it.
     const key = confirmed
-      ? long ? 'toastSavedMakeLimit' : handoff ? 'toastSavedHandoff' : 'toastSaved'
-      : long ? 'toastStartedMakeLimit' : handoff ? 'toastStartedHandoff' : 'toastStarted';
+      ? handoff ? 'toastSavedHandoff' : 'toastSaved'
+      : handoff ? 'toastStartedHandoff' : 'toastStarted';
     const [before = '', after = ''] = t(key, marker).split(marker);
     const b = document.createElement('b');
-    b.textContent = filename;
-    b.title = filename;
+    b.textContent = b.title = filename;
     const a = document.createElement('span');
     a.textContent = after;
     tt.replaceChildren(before, b, a);
@@ -825,7 +820,8 @@ ${t(record ? 'modeRecordHint' : 'modeFastHint', formatDuration(m.range.end - m.r
     const maxW = Math.max(0, vw - 16);
     // A stop is one short sentence: a compact message centred in the slot the bar would take.
     const stopKind = m.state.kind === 'stop';
-    const scroll = bar.scrollTop;
+    // Only the compact layout scrolls. Reading scrollTop can force layout.
+    const scroll = bar.classList.contains('tight') ? bar.scrollTop : 0;
     const setBox = (left: number, w: number): number => {
       if (stopKind && w > STOP_W) {
         left += (w - STOP_W) / 2;
@@ -834,16 +830,20 @@ ${t(record ? 'modeRecordHint' : 'modeFastHint', formatDuration(m.range.end - m.r
       bar.style.width = `${w}px`;
       bar.style.left = `${left}px`;
       bar.classList.remove('tight');
-      return bar.offsetHeight;
+      // offsetHeight rounds to whole pixels. Keep the bottom anchored as wrapped notices resize.
+      return bar.getBoundingClientRect().height;
     };
     const clampLeft = (l: number, w: number): number => Math.min(Math.max(l, 8), Math.max(8, vw - 8 - w));
 
     let w = Math.min(Math.max(r.width, 320), maxW);
     let left = clampLeft(r.left, w);
-    let h = setBox(left, w);
+    // A notice without a player, or fullscreen, must dock to the viewport.
+    // Skip a synchronous layout if even the two 8 px margins cannot fit.
+    const roomBelow = usable && r.bottom + 16 < vh;
+    let h = roomBelow ? setBox(left, w) : 0;
     let top: number | null = null;
     // Below the player the bar sits on page content: solid there, glass only over the video (DESIGN §2).
-    const below = usable && r.bottom + 8 + h <= vh - 8;
+    const below = roomBelow && r.bottom + 8 + h <= vh - 8;
     if (below) top = r.bottom + 8;
     if (top === null && usable) {
       // Inside the video, lifted above the player's control row.
@@ -896,7 +896,7 @@ ${t(record ? 'modeRecordHint' : 'modeFastHint', formatDuration(m.range.end - m.r
     }
     renderChip();
     if ('playingSelection' in patch) renderPlay();
-    if (patch.state || patch.maxClip !== undefined || rangeIn || patch.mode || 'handoff' in patch) renderState();
+    if (patch.state || patch.maxClip !== undefined || rangeIn || patch.mode || patch.highResolution !== undefined) renderState();
     else readouts(current(), gesture ? gesture.edge : null);
     // Anything that can change the bar's height re-places it: a new kind, a new notice/stop/toast (other sentence
     // or actions), a range or limit that changes the message line, mode, heights. Progress ticks (same busy
@@ -916,7 +916,8 @@ ${t(record ? 'modeRecordHint' : 'modeFastHint', formatDuration(m.range.end - m.r
   palette();
   renderChip();
   renderState();
-  place(new DOMRect(0, 0, 0, 0), { width: innerWidth, height: innerHeight });
+  // Callers place synchronously with the player or notice rect before focus.
+  // A placeholder placement here would force two extra height measurements.
 
   return {
     el: host.el,

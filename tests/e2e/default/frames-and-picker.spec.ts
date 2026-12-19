@@ -264,3 +264,55 @@ test('pills across frames have different accessible names: "Clip video 1 of 2" a
   await expect(page.getByRole('button', { name: top! })).toHaveCount(1);
   await expect(child.getByRole('button', { name: framed! })).toHaveCount(1);
 });
+
+test('removing the videos while picking ends the picker on a same-document navigation', async () => {
+  const page = await session.context.newPage();
+  await page.goto(`${server.url}/pages/two-videos.html`);
+  await waitForVideo(page, '#first');
+  await waitForVideo(page, '#second');
+  expect(await activate(session, page)).toEqual({ ok: true });
+  await expect(pills(page)).toHaveCount(2);
+  await page.evaluate(() => {
+    history.pushState({}, '', '/next');
+    for (const v of document.querySelectorAll('video')) v.remove();
+  });
+  await expect(page.locator('momentsnip-pill, momentsnip-hint, momentsnip-bar')).toHaveCount(0);
+});
+
+test('removing one player ends the numbered pick across frames and permits a fresh choice', async () => {
+  const page = await session.context.newPage();
+  await page.goto(`${server.url}/pages/video-and-frame.html`);
+  await waitForVideo(page);
+  const child = await childFrame(page);
+  expect(await activate(session, page)).toEqual({ ok: true });
+  await expect(pills(page)).toHaveCount(1);
+  await expect(child.locator('momentsnip-pill')).toHaveCount(1);
+
+  await page.evaluate(() => document.querySelector('video')!.remove());
+  for (const frame of [page, child]) {
+    await expect(frame.locator('momentsnip-pill, momentsnip-hint, momentsnip-bar')).toHaveCount(0);
+  }
+  expect(await activate(session, page)).toEqual({ ok: true });
+  await expect(child.locator('momentsnip-bar')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(child.locator('momentsnip-bar')).toHaveCount(0);
+});
+
+for (const change of ['remove', 'navigate'] as const) {
+  test(`a child frame leaving the numbered picker cancels the stale choices (${change})`, async () => {
+    const page = await session.context.newPage();
+    await page.goto(`${server.url}/pages/video-and-frame.html`);
+    await waitForVideo(page);
+    const child = await childFrame(page);
+    expect(await activate(session, page)).toEqual({ ok: true });
+    await expect(pills(page)).toHaveCount(1);
+    await expect(child.locator('momentsnip-pill')).toHaveCount(1);
+
+    if (change === 'remove') await page.locator('iframe').evaluate((el) => el.remove());
+    else await child.goto(`${server.url}/pages/tiny.html`);
+    await expect(page.locator('momentsnip-pill, momentsnip-hint, momentsnip-bar')).toHaveCount(0);
+
+    expect(await activate(session, page)).toEqual({ ok: true });
+    await waitForBarKind(page, 'ready');
+  });
+}

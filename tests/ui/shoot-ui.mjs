@@ -27,7 +27,7 @@ if (!port) {
     logLevel: 'warning',
     // No chrome.i18n outside the extension: serve the English catalog, as scripts/demo-server.mjs does.
     inject: [join(root, 'scripts', 'demo-i18n.ts')],
-    define: { __PC_TARGET__: '"dev"', __PC_BLOCKED_HOSTS__: '["blocked.localhost"]', __PC_E2E__: 'false' },
+    define: { __PC_TARGET__: '"dev"', __PC_BLOCKED_HOSTS__: '["blocked.localhost"]', __PC_E2E__: 'false', __PC_HANDOFF__: 'true' },
   });
   copyFileSync(join(root, 'demo', 'ui.html'), join(tmp, 'ui.html'));
   // The page plays /media/faststart.mp4, which is generated (ffmpeg and ffprobe on PATH), not checked in.

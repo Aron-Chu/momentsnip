@@ -18,7 +18,7 @@ import {
   type ExtensionSession,
 } from '../helpers/extension';
 import { actionButton, collectDownloads, dragRange, focusedInBar, message, modeChip, selectedRange } from '../helpers/bar';
-import { startLoggingProxy, type LoggingProxy } from '../helpers/proxy';
+import { paced, startLoggingProxy, type LoggingProxy } from '../helpers/proxy';
 import { decodeFile, locateInSource, probeFile } from '../helpers/media';
 
 const MEDIA = join(ROOT, 'tests', 'fixtures', 'media');
@@ -242,7 +242,7 @@ test('a media origin without CORS (default build): the notice names "Work on all
   await saveButton(page).click();
   await waitForBarKind(page, 'notice');
   await expect(message(page)).toHaveText(
-    'This page blocks direct copying. Turn on Work on all sites in the Momentsnip menu to copy it, then save again.',
+    'This page blocks direct copying. Right-click Momentsnip, choose Options and turn on Work on all sites. Then try saving again.',
   );
   // No action at all: neither "Record it instead" nor a retry that would fail the same way.
   await expect(page.locator('momentsnip-bar .acts button')).toHaveCount(0);
@@ -314,4 +314,53 @@ test('Cancel during a save stops its requests and leaves no download', async () 
   await expect(saveButton(page)).toBeVisible();
   expect(proxy.fetches().length).toBe(fetched);
   expect(downloads).toHaveLength(0);
+});
+
+for (const cancel of [false, true]) {
+  test(`post-206 stall: ${cancel ? 'Cancel interrupts the read' : 'the idle deadline offers a retry'} without a download`, async () => {
+    media = await startFixtureServer();
+    proxy = await startLoggingProxy(media.url);
+    const page = await session.context.newPage();
+    const downloads = collectDownloads(page);
+    await openBar(page, `${pages.url}/pages/mp4.html?media=${proxy.url}`);
+
+    proxy.pace({ bytes: 1024, everyMs: 30_000 });
+    await saveButton(page).click();
+    await expect.poll(() => proxy!.fetches().some(r => r.status === 206 && r.bytes > 0 && r.state === 'open')).toBe(true);
+    if (cancel) await cancelButton(page).click();
+    await waitForBarKind(page, 'notice', cancel ? 3000 : 25_000);
+    if (cancel) {
+      await expect(message(page)).toHaveText('Save cancelled. Nothing was downloaded.');
+    } else {
+      await expect(message(page)).toContainText('network problem');
+      await expect(actionButton(page, 'Try again')).toBeVisible();
+    }
+    await expect.poll(() => proxy!.fetches().some(r => r.state === 'open')).toBe(false);
+    expect(downloads).toHaveLength(0);
+  });
+}
+
+test('a single 206 body that makes progress for longer than the idle deadline still saves', async () => {
+  // Use one socket. Time the first 160 KiB on the wire, independently of
+  // downstream retries, file processing and subsequent range requests.
+  const slow = paced({ bytes: 8192, everyMs: 900, pieces: 20 });
+  let bytes = 0;
+  let first = 0;
+  let elapsed = 0;
+  slow.on('data', (chunk: Buffer) => {
+    if (!bytes) first = performance.now();
+    bytes += chunk.length;
+    if (!elapsed && bytes >= 160 * 1024) elapsed = performance.now() - first;
+  });
+  media = await startFixtureServer({ firstFetchRange: slow });
+  const page = await session.context.newPage();
+  await openBar(page, `${pages.url}/pages/mp4.html?media=${media.url}`);
+  const range = await selectedRange(page);
+  const download = page.waitForEvent('download', { timeout: 50_000 });
+  await saveButton(page).click();
+  const file = await (await download).path();
+  await waitForBarKind(page, 'saved');
+  expect(bytes).toBeGreaterThanOrEqual(160 * 1024);
+  expect(elapsed).toBeGreaterThan(15_000);
+  expectClipLength(file, range.end - range.start);
 });

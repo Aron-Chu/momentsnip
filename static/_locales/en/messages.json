@@ -4,12 +4,12 @@
     "description": "Extension name shown in Chrome and the Web Store. Max 75 characters."
   },
   "extDescription": {
-    "message": "Save only the part of a web video you choose. Set a start and end, and that section goes to Downloads.",
+    "message": "Clip a web video on your device. Choose a start and end, then save the clip in Chrome.",
     "description": "Extension description in Chrome and the Web Store. Max 132 characters."
   },
   "actionTitle": {
-    "message": "Momentsnip: clip a section of a video",
-    "description": "Tooltip on the toolbar button."
+    "message": "Clip a video with Momentsnip · Right-click for Options",
+    "description": "Toolbar tooltip."
   },
   "commandClip": {
     "message": "Clip a video on this page",
@@ -41,6 +41,10 @@
       }
     }
   },
+  "waitingHint": {
+    "message": "Looking for videos. Press Esc to cancel.",
+    "description": "No video is ready while the page is still loading."
+  },
   "pickingHint": {
     "message": "Choose the video to clip. Press Esc to cancel.",
     "description": "Shown while several videos are outlined for picking."
@@ -54,7 +58,7 @@
     "description": "Replaces Close while a save or recording runs."
   },
   "barClose": {
-    "message": "Close",
+    "message": "Close (Esc)",
     "description": "Closes the clip bar."
   },
   "barCloseAria": {
@@ -82,8 +86,8 @@
     "description": "Mode label next to Save: the clip is recorded while it plays."
   },
   "modeFastHint": {
-    "message": "Copies only this section, without re-encoding.",
-    "description": "Tooltip for the Fast copy label."
+    "message": "Copies this section without re-encoding. The file can include a few frames just outside it.",
+    "description": "Tooltip for the Fast copy label. The copy starts at the keyframe before the start, so frames just outside the range can be in the file; say so before the user saves."
   },
   "modeRecordHint": {
     "message": "A $LENGTH$ clip takes $LENGTH$ to record.",
@@ -95,6 +99,10 @@
       }
     }
   },
+  "rangeKeys": {
+    "message": "← → Move focused handle · Esc Close",
+    "description": "Visible in the clip bar and the description of each slider. Left and right arrows adjust the focused endpoint."
+  },
   "rightsLine": {
     "message": "Only clip video you have the right to use.",
     "description": "Quiet rights reminder on the bar and in the popup."
@@ -102,6 +110,18 @@
   "privacyLine": {
     "message": "Clips stay on this computer.",
     "description": "Privacy note in the popup."
+  },
+  "popupLinkHelp": {
+    "message": "Help",
+    "description": "Popup footer link to the help page on the website. Opens in a new tab."
+  },
+  "popupLinkPrivacy": {
+    "message": "Privacy",
+    "description": "Popup footer link to the privacy policy on the website. Opens in a new tab."
+  },
+  "popupLinkReport": {
+    "message": "Report a problem",
+    "description": "Popup footer link to the website's page for reporting a problem. Opens in a new tab."
   },
   "stopDrm": {
     "message": "This video is protected and can't be clipped.",
@@ -120,7 +140,7 @@
     "description": "Video is under the minimum on-screen size."
   },
   "stopNeedsAllSites": {
-    "message": "No video found here. If the video plays in a player from another site, turn on Work on all sites in the Momentsnip menu, then try again.",
+    "message": "No video found here. For an embedded player, right-click the Momentsnip icon, choose Options and turn on Work on all sites. Reload the page.",
     "description": "Embedded cross-origin player needs the optional all-sites permission."
   },
   "noticeCors": {
@@ -128,11 +148,11 @@
     "description": "Media can't be read from the page; offer recording."
   },
   "noticeCorsAllSites": {
-    "message": "This page blocks direct copying. Turn on Work on all sites in the Momentsnip menu to copy it, or record the section in real time instead.",
+    "message": "This page blocks direct copying. Record in real time, or right-click Momentsnip and choose Options to turn on Work on all sites.",
     "description": "Media can't be read from the page, all-sites is off, and the player can be recorded."
   },
   "noticeCorsAllSitesOnly": {
-    "message": "This page blocks direct copying. Turn on Work on all sites in the Momentsnip menu to copy it, then save again.",
+    "message": "This page blocks direct copying. Right-click Momentsnip, choose Options and turn on Work on all sites. Then try saving again.",
     "description": "Media can't be read from the page, all-sites is off, and the player can't be recorded either."
   },
   "noticeCorsNone": {
@@ -211,6 +231,14 @@
     "message": "Saving failed. Try again.",
     "description": "Unexpected error."
   },
+  "noticeSaveUnconfirmed": {
+    "message": "Momentsnip lost access to the save. Check Chrome’s Downloads before trying again.",
+    "description": "Optional access removed or Chrome can no longer confirm download status."
+  },
+  "noticeNoSpace": {
+    "message": "The download drive is full. Free up space or choose another folder in Chrome, then save again.",
+    "description": "Chrome reported FILE_NO_SPACE for this clip."
+  },
   "noticeSaveInterrupted": {
     "message": "The download stopped before it finished, so the clip was not saved. Try again.",
     "description": "Chrome's download of a finished clip was cancelled or failed (extension-context save)."
@@ -228,7 +256,7 @@
     "description": "Source swapped (for example an ad started) while the bar was open."
   },
   "toastSaved": {
-    "message": "Saved $FILE$ to Downloads.",
+    "message": "Saved $FILE$. Find it in Downloads.",
     "description": "Shown after Chrome reports the clip saved (a save made by the extension, not by the page).",
     "placeholders": {
       "file": {
@@ -238,8 +266,8 @@
     }
   },
   "toastSavedHandoff": {
-    "message": "Saved $FILE$ to Downloads. Open Make, then drop the file in.",
-    "description": "Shown after Chrome reports the clip saved when a ReplayForge address is set, next to the Open Make button. Make does not pick the file up by itself.",
+    "message": "Saved $FILE$. Check Downloads, then open Tiltup and choose the file.",
+    "description": "Shown after Chrome reports the clip saved when a Tiltup address is set, next to the Open Tiltup button. Tiltup does not pick the file up by itself.",
     "placeholders": {
       "file": {
         "content": "$1",
@@ -248,11 +276,11 @@
     }
   },
   "ariaSaved": {
-    "message": "Clip saved.",
+    "message": "Clip saved. Find it in Downloads.",
     "description": "Screen reader announcement after Chrome reports the clip saved."
   },
   "toastStarted": {
-    "message": "Download started: $FILE$.",
+    "message": "Download started: $FILE$. Check Downloads.",
     "description": "Shown after the page hands a finished clip to the browser. The page cannot see whether the download completes, so this must not say saved.",
     "placeholders": {
       "file": {
@@ -262,8 +290,8 @@
     }
   },
   "toastStartedHandoff": {
-    "message": "Download started: $FILE$. When it finishes, open Make and drop the file in.",
-    "description": "As toastStarted, when a ReplayForge address is set, next to the Open Make button. Make does not pick the file up by itself.",
+    "message": "Download started: $FILE$. Check Downloads, then choose the file in Tiltup.",
+    "description": "As toastStarted, when a Tiltup address is set, next to the Open Tiltup button. Tiltup does not pick the file up by itself.",
     "placeholders": {
       "file": {
         "content": "$1",
@@ -272,7 +300,7 @@
     }
   },
   "ariaStarted": {
-    "message": "Download started.",
+    "message": "Download started. Check Downloads.",
     "description": "Screen reader announcement after the page hands a finished clip to the browser."
   },
   "actionRecordInstead": {
@@ -288,8 +316,8 @@
     "description": "Continue when the server has no range support."
   },
   "actionOpenHandoff": {
-    "message": "Open Make",
-    "description": "Opens Make, ReplayForge's editor (the configured address + /editor), in a new tab."
+    "message": "Open Tiltup",
+    "description": "Opens Tiltup, the clip editor (the configured address + /editor), in a new tab. Developer build only."
   },
   "actionDismiss": {
     "message": "Dismiss",
@@ -403,17 +431,17 @@
       }
     }
   },
+  "recordQualityHint": {
+    "message": "For smoother recording, try 1080p in the player.",
+    "description": "Before recording above 1080p. The user controls quality in the site's video player."
+  },
   "recordingHint": {
     "message": "Recording in real time. Keep this tab open and leave the player alone until it finishes.",
     "description": "Shown while recording."
   },
   "popupTitle": {
-    "message": "Momentsnip",
-    "description": "Popup heading."
-  },
-  "popupClipButton": {
-    "message": "Clip a video on this page",
-    "description": "Popup primary button."
+    "message": "Momentsnip settings",
+    "description": "Options page."
   },
   "popupRestricted": {
     "message": "Momentsnip can't run on this page. Open a regular web page with a video.",
@@ -432,27 +460,39 @@
     "description": "Popup switch for the optional all-sites permission."
   },
   "popupAllSitesDenied": {
-    "message": "Chrome didn't give access, so Work on all sites stays off. The button above still clips this page.",
-    "description": "The permission request was declined."
+    "message": "Chrome didn’t grant access. You can still clip videos from the toolbar.",
+    "description": "Options page."
   },
   "popupHandoffLabel": {
-    "message": "ReplayForge address",
-    "description": "Label for the ReplayForge URL field."
+    "message": "Tiltup address",
+    "description": "Label for the Tiltup address field. Developer build only."
   },
   "popupHandoffHint": {
-    "message": "The base address, without /editor: Momentsnip adds it. Leave it empty to remove the Open Make button.",
-    "description": "Help text for the ReplayForge address field."
+    "message": "Use the base address without /editor. Chrome may sync it to your other devices.",
+    "description": "Help text for the Tiltup address field."
   },
   "popupHandoffPlaceholder": {
     "message": "For example http://localhost:8096",
-    "description": "Placeholder (example, not a saved value) in the empty ReplayForge address field."
+    "description": "Placeholder (example, not a saved value) in the empty Tiltup address field."
   },
   "popupHandoffSaved": {
     "message": "Address saved.",
-    "description": "The ReplayForge URL was saved."
+    "description": "The Tiltup address was saved."
+  },
+  "popupDownloads": {
+    "message": "Open Chrome downloads",
+    "description": "Open the browser's downloads list to find a clip."
+  },
+  "popupFilesHint": {
+    "message": "Find a saved clip or check its progress. Momentsnip keeps no extra copy.",
+    "description": "Where to find saved files."
+  },
+  "popupDownloadsHelp": {
+    "message": "Open chrome://downloads/ in a new tab to find your clip.",
+    "description": "Fallback if Chrome cannot open the downloads list."
   },
   "popupShortcut": {
-    "message": "Shortcut: $KEYS$",
+    "message": "Change shortcut $KEYS$",
     "description": "Shows the keyboard shortcut.",
     "placeholders": {
       "keys": {
@@ -461,8 +501,28 @@
       }
     }
   },
+  "popupShortcutHelp": {
+    "message": "Open chrome://extensions/shortcuts to set your shortcut.",
+    "description": "Popup help for popupShortcutHelp."
+  },
+  "popupGrantOff": {
+    "message": "Show Clip on hover. To find video sources, Momentsnip temporarily saves media addresses in this browser. Requires access to all sites and downloads.",
+    "description": "Popup help for popupGrantOff."
+  },
+  "popupGrantOn": {
+    "message": "Access to all sites and downloads is on. To find video sources, Momentsnip temporarily saves media addresses in this browser. Reload open video pages to see Clip.",
+    "description": "Options page."
+  },
+  "popupAccessOff": {
+    "message": "What Chrome will ask",
+    "description": "Popup help for popupAccessOff."
+  },
+  "popupAccessOn": {
+    "message": "What Momentsnip can access",
+    "description": "Popup help for popupAccessOn."
+  },
   "popupShortcutNone": {
-    "message": "No shortcut set. Add one at chrome://extensions/shortcuts.",
+    "message": "Set a keyboard shortcut ↗",
     "description": "Shown when the user removed the shortcut."
   },
   "timeHour": {
@@ -591,17 +651,25 @@
     "message": "The video couldn't jump to the start of the clip. Try again.",
     "description": "Recorder: shown when a real-time recording cannot start or stops early."
   },
+  "recordEmptyMuted": {
+    "description": "Recording stopped without media. Suggest a way to retry.",
+    "message": "Chrome recorded no data. Turn on the video’s sound and try again."
+  },
+  "recordEmpty": {
+    "description": "Recording stopped without media. Suggest a way to retry.",
+    "message": "Chrome recorded no data. Play the video and try again."
+  },
   "recordFailed": {
     "message": "Recording failed. Try again.",
     "description": "Recorder: shown when a real-time recording cannot start or stops early."
   },
   "popupAllSitesAdds": {
-    "message": "Shows a Clip button on videos, and works in embedded players and on sites that block copying. Chrome asks you to let Momentsnip read and change data on all websites.",
-    "description": "Help text under the Work on all sites switch while it is off: what it adds, and the access Chrome will ask for."
+    "message": "Chrome will ask to read and change all your data on all websites and to manage your downloads. Momentsnip notes video addresses until the tab closes or loads a new page.",
+    "description": "Help text under the Work on all sites switch while it is off: what it adds, both things Chrome's prompt will ask for (it asks for all-sites access and downloads together; keep Chrome's own wording for the two), and the media addresses it notes (src/background/power.ts, cleared on navigation, tab close, revocation and browser restart)."
   },
   "popupHandoffInvalidHttp": {
-    "message": "Enter a full address that starts with http:// or https://, or leave it empty.",
-    "description": "The ReplayForge URL field holds something that is not an http or https address."
+    "message": "Enter an http or https address without sign-in details, a query or a fragment.",
+    "description": "The Tiltup address field holds something that is not an http or https address."
   },
   "popupAllSitesOff": {
     "message": "Couldn't turn it off. Try again.",
@@ -609,7 +677,7 @@
   },
   "popupHandoffSaveFailed": {
     "message": "The address could not be saved. Try again.",
-    "description": "Writing the ReplayForge URL to Chrome storage failed."
+    "description": "Writing the Tiltup address to Chrome storage failed."
   },
   "modeDetailJoin": {
     "message": "$FORMAT$ · $QUALITY$",
@@ -635,53 +703,29 @@
       }
     }
   },
-  "toastSavedMakeLimit": {
-    "message": "Saved $FILE$ to Downloads. It is longer than the 60 seconds Make accepts.",
-    "description": "As toastSavedHandoff, for a clip longer than Make accepts. The save itself is fine; Make keeps its own rules.",
-    "placeholders": {
-      "file": {
-        "content": "$1",
-        "example": "clip-my-stream-4m30s-5m00s.mp4"
-      }
-    }
-  },
-  "toastStartedMakeLimit": {
-    "message": "Download started: $FILE$. It is longer than the 60 seconds Make accepts.",
-    "description": "As toastStartedHandoff, for a clip longer than Make accepts.",
-    "placeholders": {
-      "file": {
-        "content": "$1",
-        "example": "clip-my-stream-4m30s-5m00s.mp4"
-      }
-    }
-  },
-  "noticeMakeLimit": {
-    "message": "Make accepts videos up to 60 seconds and 100 MB. This clip still saves to Downloads.",
-    "description": "Info line while a ReplayForge address is set and the selection is longer than Make accepts. Saving is not blocked; Make keeps its own rules."
-  },
   "popupStatusOnClick": {
-    "message": "Momentsnip looks at a tab only when you click this button or use the shortcut.",
-    "description": "Popup, under the main button, while Work on all sites is off: when Momentsnip reads the current tab."
+    "message": "Click Momentsnip in the toolbar to clip a video. It only checks the page when you ask.",
+    "description": "Options page."
   },
   "popupStatusAllSites": {
-    "message": "Work on all sites is on, so Momentsnip runs on every site you open, not only when you click.",
-    "description": "Popup, under the main button, while Work on all sites is on."
+    "message": "Click Momentsnip in the toolbar or hover over a video to start a clip.",
+    "description": "Options page."
   },
   "popupAllSitesOn": {
-    "message": "Hover a video for its Clip button. Momentsnip can read and change data on all websites until you turn this off.",
-    "description": "Help text under the Work on all sites switch while it is on: the access it holds, and how to remove it."
+    "message": "Momentsnip can read and change all your data on all websites and manage your downloads until you turn this off. It notes the addresses of videos each tab loads, and forgets them when the tab closes or loads a new page.",
+    "description": "Help text under the Work on all sites switch while it is on: the access it holds (the same two things Chrome asked for), how to remove it, and the media addresses it notes (see popupAllSitesAdds)."
   },
   "popupMakeTitle": {
-    "message": "Make",
-    "description": "Popup: heading of the optional hand-off to Make, ReplayForge's editor. Product name; keep it."
+    "message": "Tiltup",
+    "description": "Popup: heading of the optional hand-off to Tiltup, the clip editor (developer build only). Product name; keep it."
   },
   "popupMakeOff": {
-    "message": "Add an Open Make button after each save. Make is ReplayForge's clip editor.",
-    "description": "Popup, Make group, while no ReplayForge address is set."
+    "message": "Open Tiltup after a download, then choose the saved file.",
+    "description": "Popup, Tiltup group, while no Tiltup address is set."
   },
   "popupMakeOn": {
-    "message": "Open Make goes to $URL$",
-    "description": "Popup, Make group: where the Open Make button goes (the saved address + /editor).",
+    "message": "Open Tiltup goes to $URL$",
+    "description": "Popup, Tiltup group: where the Open Tiltup button goes (the saved address + /editor).",
     "placeholders": {
       "url": {
         "content": "$1",
@@ -690,23 +734,23 @@
     }
   },
   "popupMakeSetUp": {
-    "message": "Set up Make",
-    "description": "Popup: opens the ReplayForge address field when none is set."
+    "message": "Set up Tiltup",
+    "description": "Popup: opens the Tiltup address field when none is set."
   },
   "popupMakeEdit": {
     "message": "Edit",
-    "description": "Popup: opens the ReplayForge address field to change the saved address."
+    "description": "Popup: opens the Tiltup address field to change the saved address."
   },
   "popupMakeDone": {
     "message": "Done",
-    "description": "Popup: closes the ReplayForge address field."
+    "description": "Popup: closes the Tiltup address field."
   },
   "popupMakeRemove": {
     "message": "Remove",
-    "description": "Popup: clears the saved ReplayForge address, which removes the Open Make button."
+    "description": "Popup: clears the saved Tiltup address, which removes the Open Tiltup button."
   },
   "popupMakeRemoved": {
-    "message": "Open Make button removed.",
-    "description": "Popup: the ReplayForge address was cleared."
+    "message": "Open Tiltup button removed.",
+    "description": "Popup: the Tiltup address was cleared."
   }
 }

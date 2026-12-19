@@ -54,13 +54,16 @@ export async function mirrorTabIds(worker: Worker): Promise<number[]> {
   return (await registryMirror(worker)).map(([tabId]) => tabId);
 }
 
-export function registeredScripts(worker: Worker): Promise<{ id: string; js: string[]; allFrames: boolean; matches: string[] }[]> {
+export function registeredScripts(
+  worker: Worker,
+): Promise<{ id: string; js: string[]; allFrames: boolean; matches: string[]; excludeMatches: string[] }[]> {
   return worker.evaluate(async () =>
     (await chrome.scripting.getRegisteredContentScripts()).map((s) => ({
       id: s.id,
       js: s.js ?? [],
       allFrames: s.allFrames ?? false,
       matches: s.matches ?? [],
+      excludeMatches: s.excludeMatches ?? [],
     })),
   );
 }
@@ -401,74 +404,5 @@ export async function startThrottledProxy(target: string, bytesPerSecond: number
         for (const s of sockets) s.destroy();
         server.close(() => ok());
       }),
-  };
-}
-
-// --- the real toolbar popup ------------------------------------------------------------
-
-export interface ActionPopup {
-  /** Evaluates `expression` (awaiting a promise) in the popup and returns the value. */
-  evaluate<T = unknown>(expression: string): Promise<T>;
-  close(): Promise<void>;
-}
-
-/**
- * Opens the extension's real toolbar popup (chrome.action.openPopup from the worker) and attaches to it
- * through the browser's DevTools session. Unlike popup.html opened in a tab, messages it sends carry no
- * `sender.tab`, which is what the worker requires of popup-only messages. Playwright does not list this
- * page, so it is driven with Runtime.evaluate.
- */
-export async function openActionPopup(context: BrowserContext, worker: Worker, extensionId: string): Promise<ActionPopup> {
-  const browser = context.browser();
-  if (!browser) throw new Error('no browser for this context');
-  const url = `chrome-extension://${extensionId}/popup/popup.html`;
-  const cdp = await browser.newBrowserCDPSession();
-  type Info = { targetId: string; type: string; url: string };
-  // popup.html may also be open in a tab; only a new target is the popup.
-  const before = new Set(((await cdp.send('Target.getTargets')) as { targetInfos: Info[] }).targetInfos.map((t) => t.targetId));
-  const found = new Promise<Info>((resolve) => {
-    const on = (e: { targetInfo: Info }): void => {
-      if (e.targetInfo.type === 'page' && e.targetInfo.url === url && !before.has(e.targetInfo.targetId)) resolve(e.targetInfo);
-    };
-    cdp.on('Target.targetCreated', on);
-    cdp.on('Target.targetInfoChanged', on);
-  });
-  await cdp.send('Target.setDiscoverTargets', { discover: true });
-  const opened = await worker.evaluate(() => chrome.action.openPopup().then(() => '', (e: Error) => e.message));
-  if (opened) throw new Error(`openPopup: ${opened}`);
-  const target = await found;
-  const { sessionId } = (await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: false })) as { sessionId: string };
-  let nextId = 1;
-  const waiting = new Map<number, (m: { result?: unknown; error?: { message: string } }) => void>();
-  cdp.on('Target.receivedMessageFromTarget', (e: { sessionId: string; message: string }) => {
-    if (e.sessionId !== sessionId) return;
-    const m = JSON.parse(e.message) as { id?: number; result?: unknown; error?: { message: string } };
-    if (m.id !== undefined) waiting.get(m.id)?.(m);
-  });
-  const call = (method: string, params: object): Promise<unknown> =>
-    new Promise((resolve, reject) => {
-      const id = nextId++;
-      waiting.set(id, (m) => {
-        waiting.delete(id);
-        if (m.error) reject(new Error(m.error.message));
-        else resolve(m.result);
-      });
-      void cdp.send('Target.sendMessageToTarget', { sessionId, message: JSON.stringify({ id, method, params }) }).catch(reject);
-    });
-  return {
-    async evaluate<T>(expression: string): Promise<T> {
-      // Serialized in the page: returnByValue does not carry the value of some extension API promises.
-      const wrapped = `(async () => JSON.stringify({ v: await (${expression}) }))()`;
-      const r = (await call('Runtime.evaluate', { expression: wrapped, awaitPromise: true, returnByValue: true })) as {
-        result: { value?: unknown };
-        exceptionDetails?: { text: string; exception?: { description?: string } };
-      };
-      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
-      return (JSON.parse(r.result.value as string) as { v?: T }).v as T;
-    },
-    async close() {
-      await cdp.send('Target.closeTarget', { targetId: target.targetId }).catch(() => undefined);
-      await cdp.detach().catch(() => undefined);
-    },
   };
 }

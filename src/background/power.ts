@@ -1,18 +1,31 @@
 /**
  * "Work on all sites": the optional <all_urls> grant. When present, the boot
- * script is registered for every frame and the worker watches media requests
- * into the registry; when revoked, both are torn down and the registry wiped.
+ * script is registered for every frame except the blocked hosts' and the worker
+ * watches media requests into the registry, never a blocked host's; when revoked,
+ * both are torn down, open pages drop their Clip button and the registry is wiped.
  */
-import type { SourceCandidate } from '../shared/contracts';
+import { POWER, BLOCKED_HOSTS, isHttpUrl, isBlockedUrl, type SourceCandidate } from '../shared/contracts';
 import { MediaRegistry } from './registry';
 
 const BOOT_ID = 'pc-boot';
-const ALL_SITES: chrome.permissions.Permissions = { origins: ['<all_urls>'] };
+/**
+ * boot.js as registered. Chrome never runs it on a blocked host (R8): "*.host" matches the bare domain and
+ * every subdomain. boot.js checks its own host too, and the worker answers a frame of a blocked tab "off".
+ */
+const BOOT = {
+  id: BOOT_ID,
+  js: ['content/boot.js'],
+  matches: ['<all_urls>'],
+  allFrames: true,
+  runAt: 'document_idle',
+  persistAcrossSessions: true,
+  excludeMatches: BLOCKED_HOSTS.map((h) => `*://*.${h}/*`),
+} satisfies chrome.scripting.RegisteredContentScript;
 const MIRROR_KEY = 'pc.registry';
 /** Document loads, to forget what a frame (or the whole tab) had. */
 const FRAME_FILTER: chrome.webRequest.RequestFilter = { urls: ['<all_urls>'], types: ['main_frame', 'sub_frame'] };
 // Script fetches (xhr, fetch): only URLs that can be an HLS playlist or a progressive MP4 (the kinds
-// the engine copies) wake the worker; every other fetch on every site stays out. Chrome matches the
+// the engine copies) supply headers. Chrome matches the
 // path and query. An extension-less playlist loaded by a script player (hls.js on a blob: source)
 // is therefore not detected, and that video is recorded instead of copied.
 const MEDIA_EXT = ['m3u8', 'm3u', 'mp4', 'm4v', 'mov'];
@@ -28,7 +41,7 @@ const ELEMENT_FILTER: chrome.webRequest.RequestFilter = { urls: ['<all_urls>'], 
 
 export async function isAllSites(): Promise<boolean> {
   try {
-    return await chrome.permissions.contains(ALL_SITES);
+    return await chrome.permissions.contains(POWER);
   } catch {
     return false;
   }
@@ -37,8 +50,9 @@ export async function isAllSites(): Promise<boolean> {
 // --- registry + chrome.storage.session mirror ------------------------------
 
 let registry = new MediaRegistry();
-// A restarted worker reloads what it saw; every access waits for this.
-const restored: Promise<void> = chrome.storage.session
+// A toolbar wake needs no media history. Share the first read across all registry users.
+let restoring: Promise<void> | undefined;
+const restore = () => restoring ??= chrome.storage.session
   .get(MIRROR_KEY)
   .then((r) => {
     registry = MediaRegistry.from(r[MIRROR_KEY]);
@@ -70,14 +84,14 @@ async function flush(): Promise<void> {
 }
 
 async function mutate(fn: (r: MediaRegistry) => boolean): Promise<boolean> {
-  await restored;
+  await restore();
   const changed = fn(registry);
   if (changed) persist();
   return changed;
 }
 
 export async function registryGet(tabId: number, frameId: number, documentId?: string): Promise<SourceCandidate[]> {
-  await restored;
+  await restore();
   return registry.get(tabId, frameId, documentId);
 }
 
@@ -94,49 +108,89 @@ function onFrame(d: chrome.webRequest.WebResponseHeadersDetails): void {
   // its documentId keeps it from the new document (MediaRegistry.get).
   // A prerendered page loads as a main_frame under its own frame id and does not replace the page
   // in view, so only frame 0 clears the tab.
-  if (d.type === 'main_frame' && d.frameId === 0) void mutate((r) => r.clearTab(d.tabId));
+  if (d.type === 'main_frame' && !d.frameId) void registryClearTab(d.tabId);
   else void mutate((r) => r.clearFrame(d.tabId, d.frameId));
 }
 
+/** Requests redirected away from a blocked address: where they land is not recorded either. */
+const fromBlocked = new Set<string>();
+
+// Target the document, never a frame ID that a navigation can reuse. No cached
+// ancestry survives navigation or a worker restart.
+export async function eligible(tabId: number, frameId: number, documentId?: string, script = '', after = 0): Promise<boolean> {
+  if (!frameId && !script) return true;
+  if (!documentId) return false;
+  try {
+    const frames = await chrome.scripting.executeScript({
+      target: { tabId, documentIds: [documentId] },
+      // Resource Timing names the initial request, not its redirect destination.
+      // Check only this candidate. Allow 10 ms for clock skew between the two APIs.
+      args: [script, after],
+      func: (url: string, time: number) =>
+        !url || (performance.getEntriesByName(url, 'resource') as PerformanceResourceTiming[])
+          .some((e) => performance.timeOrigin + e.responseEnd + 10 >= time)
+          ? [origin, ...location.ancestorOrigins] : [],
+    });
+    const chain = frames[0]?.result ?? [];
+    return chain.length > (frameId ? 1 : 0) && chain.every((o) => isHttpUrl(o) && !isBlockedUrl(o));
+  } catch {
+    return false;
+  }
+}
+
 function onHeaders(d: chrome.webRequest.WebResponseHeadersDetails): void {
-  if (d.tabId < 0 || d.type === 'main_frame' || d.type === 'sub_frame') return;
+  if (d.tabId < 0 || fromBlocked.size >= 4096) return;
+  // Nothing of a blocked host goes in, before anything is written (R8): not its media, not what a blocked
+  // page or player asks another host for, not where a blocked address redirects.
+  if (fromBlocked.delete(d.requestId) || isBlockedUrl(d.url) || isBlockedUrl(d.initiator)) {
+    if (d.statusCode >= 300 && d.statusCode < 400) fromBlocked.add(d.requestId);
+    return;
+  }
   if (d.statusCode < 200 || d.statusCode >= 300) return;
-  const ct = d.responseHeaders?.find((h) => h.name.toLowerCase() === 'content-type')?.value;
-  const { tabId } = d;
-  // Chrome sets documentId on a frame's requests; @types/chrome does not declare it here.
-  const { documentId } = d as { documentId?: string };
-  void mutate((r) =>
-    r.record({ tabId, frameId: d.frameId, url: d.url, ...(ct ? { contentType: ct } : {}), ...(documentId ? { documentId } : {}) }),
-  ).then(
-    // A request still in flight as its tab closes can report its headers after tabs.onRemoved
-    // cleared the tab: chrome.tabs.get then rejects, and what the response added is dropped.
-    (added) => void (added && chrome.tabs.get(tabId).catch(() => registryClearTab(tabId))),
-  );
+  const header = (name: string) => d.responseHeaders?.find((h) => h.name.toLowerCase() === name)?.value;
+  // Chrome may resume a redirected video directly at its destination under a
+  // different request ID. Only the initial range can discover a new source.
+  const { tabId, frameId, url, documentId } = d as typeof d & { documentId?: string };
+  const script = d.type === 'media' ? '' : url;
+  if (!script && d.statusCode === 206 && !/^bytes 0-/i.test(header('content-range') ?? '')) return;
+  // Headers precede the resource entry. Check once, after a short grace period.
+  if (script) setTimeout(record, 180);
+  else void record();
+
+  async function record(): Promise<void> {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      if (isBlockedUrl(tab.url) || isBlockedUrl(tab.pendingUrl)) return;
+      if (await eligible(tabId, frameId, documentId, script, d.timeStamp) && await isAllSites()) {
+        await mutate((r) => r.record({ tabId, frameId, url, documentId, contentType: header('content-type') }));
+      }
+    } catch { /* Gone or permission revoked. */ }
+  }
 }
 
 /** Same handling as onHeaders; a separate function so it can be its own listener. */
 function onElement(d: chrome.webRequest.WebResponseHeadersDetails): void {
-  onHeaders(d);
+  void onHeaders(d);
 }
 
 /** Safe to call at top level and repeatedly; a no-op while the permission is absent. */
 export function attachRequestListener(): void {
   const ev = chrome.webRequest?.onHeadersReceived;
-  if (!ev) return;
+  if (!ev || ev.hasListener(onFrame)) return;
   try {
-    if (!ev.hasListener(onFrame)) ev.addListener(onFrame, FRAME_FILTER);
-    if (!ev.hasListener(onHeaders)) ev.addListener(onHeaders, MEDIA_FILTER, ['responseHeaders']);
-    if (!ev.hasListener(onElement)) ev.addListener(onElement, ELEMENT_FILTER, ['responseHeaders']);
+    ev.addListener(onFrame, FRAME_FILTER);
+    const extras = ['responseHeaders'];
+    ev.addListener(onHeaders, MEDIA_FILTER, extras);
+    ev.addListener(onElement, ELEMENT_FILTER, extras);
   } catch {
-    // Permission vanished between the check and the call.
+    // Registration is all or nothing. Never collect without the navigation guard.
+    detachRequestListener();
   }
 }
 
 function detachRequestListener(): void {
   try {
-    chrome.webRequest?.onHeadersReceived.removeListener(onFrame);
-    chrome.webRequest?.onHeadersReceived.removeListener(onHeaders);
-    chrome.webRequest?.onHeadersReceived.removeListener(onElement);
+    for (const listener of [onFrame, onHeaders, onElement]) chrome.webRequest.onHeadersReceived.removeListener(listener);
   } catch {
     // Already gone with the permission.
   }
@@ -153,32 +207,37 @@ export function syncPower(): Promise<boolean> {
 }
 
 async function doSync(): Promise<boolean> {
-  const on = await isAllSites();
-  try {
-    const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [BOOT_ID] });
-    if (on) {
-      if (existing.length === 0) {
-        await chrome.scripting.registerContentScripts([
-          {
-            id: BOOT_ID,
-            js: ['content/boot.js'],
-            matches: ['<all_urls>'],
-            allFrames: true,
-            runAt: 'document_idle',
-            persistAcrossSessions: true,
-          },
-        ]);
+  let on = false;
+  let hadBoot = false;
+  // The settings tab can close before its follow-up message. On a scripting
+  // failure reconcile once from fresh state, never replay a stale grant.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    on = await isAllSites();
+    try {
+      const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [BOOT_ID] });
+      if (on) {
+        // A persisted registration may need an update after an upgrade.
+        await (existing.length ? chrome.scripting.updateContentScripts([BOOT]) : chrome.scripting.registerContentScripts([BOOT]));
+      } else if (existing.length) {
+        hadBoot = true;
+        await chrome.scripting.unregisterContentScripts({ ids: [BOOT_ID] });
       }
-    } else if (existing.length > 0) {
-      await chrome.scripting.unregisterContentScripts({ ids: [BOOT_ID] });
+      break;
+    } catch {
+      // A persistent failure must not prevent listener and registry cleanup.
     }
-  } catch {
-    // Leave the listener state consistent with the grant even if scripting failed.
   }
   if (on) {
     attachRequestListener();
   } else {
     detachRequestListener();
+    fromBlocked.clear();
+    // Even failed unregistration leaves pages with a live copy of boot.js.
+    if (hadBoot) {
+      for (const { id } of await chrome.tabs.query({}).catch(() => [])) {
+        if (id !== undefined) chrome.tabs.sendMessage(id, { type: 'pc/off' }).catch(() => undefined);
+      }
+    }
     await mutate((r) => r.clearAll());
   }
   return on;

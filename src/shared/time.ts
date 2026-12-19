@@ -9,13 +9,15 @@ export function round3(v: number): number {
 const pad2 = (n: number): string => (n < 10 ? '0' : '') + n;
 
 /** "4:30", "1:02:03", "4:30.5" (tenths), "0:04:30" (forceHours). Truncates like a player clock. */
-export function formatTime(seconds: number, opts: { tenths?: boolean; forceHours?: boolean } = {}): string {
+export function formatTime(seconds: number, opts: { tenths?: boolean; precise?: boolean; forceHours?: boolean } = {}): string {
   if (Number.isNaN(seconds)) seconds = 0;
   if (!Number.isFinite(seconds)) return '--:--';
   const sign = seconds < 0 ? '-' : '';
-  const tenths = Math.floor(round3(Math.abs(seconds) * 10));
+  // Show the same millisecond as aria-valuenow on handles, keeping ordinary tenths compact.
+  const ms = Math.round(Math.abs(seconds) * 1000);
+  const tenths = opts.precise ? Math.floor(ms / 100) : Math.floor(round3(Math.abs(seconds) * 10));
   const whole = Math.floor(tenths / 10);
-  const tenth = tenths % 10;
+  const tenth = opts.precise && ms % 100 ? String(ms % 1000).padStart(3, '0') : tenths % 10;
   const h = Math.floor(whole / 3600);
   const m = Math.floor((whole % 3600) / 60);
   const s = whole % 60;
@@ -40,11 +42,11 @@ export function formatDuration(seconds: number): string {
 
 /** Spoken time for aria-valuetext: "4 minutes 30 seconds", "1 hour 2 seconds", "0 seconds". */
 export function ariaTime(seconds: number): string {
-  const tenths = Number.isFinite(seconds) ? Math.max(0, Math.floor(round3(seconds * 10))) : 0;
-  const whole = Math.floor(tenths / 10);
+  const value = Number.isFinite(seconds) ? Math.max(0, round3(seconds)) : 0;
+  const whole = Math.floor(value);
   const h = Math.floor(whole / 3600);
   const m = Math.floor((whole % 3600) / 60);
-  const s = (tenths - (h * 3600 + m * 60) * 10) / 10;
+  const s = round3(value % 60);
   const sText = String(s);
   const parts: string[] = [];
   if (h) parts.push(t(h === 1 ? 'timeHour' : 'timeHours', String(h)));

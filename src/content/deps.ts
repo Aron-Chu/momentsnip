@@ -9,6 +9,8 @@ import {
   DEFAULT_SETTINGS,
   ENGINE_GLOBAL,
   EXT_CLIP_PORT,
+  BLOCKED_HOSTS,
+  isBlockedUrl,
   type EngineRequest,
   type EngineRunOptions,
   type ExtClipIn,
@@ -140,11 +142,16 @@ export function chromeDeps(): ControllerDeps {
     },
     extClip,
     openHandoff() {
-      void send({ type: 'pc/open-handoff' });
+      if (__PC_HANDOFF__) void send({ type: 'pc/open-handoff' });
     },
     recorder: createRecorder(),
     saveBlob: (blob, filename) => saveBlob(blob, filename),
     pageTitle: () => document.title,
-    hostname: () => location.hostname,
+    // R8 covers the whole tab: a frame inside a blocked page answers with that page's host.
+    hostname: () => {
+      const chain = [...location.ancestorOrigins];
+      if (origin === 'null' || chain.includes('null') || (window !== top && !chain.length)) return BLOCKED_HOSTS[0] ?? '';
+      return new URL(chain.find((o) => isBlockedUrl(o)) ?? location.href).hostname;
+    },
   };
 }

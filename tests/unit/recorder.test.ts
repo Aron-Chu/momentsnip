@@ -205,6 +205,22 @@ describe('record', () => {
     vi.restoreAllMocks();
   });
 
+  it.each([true, false])('rejects an empty recording and restores playback (muted %s)', async (muted) => {
+    const v = new FakeVideo();
+    v.muted = muted;
+    const { p } = await started(v);
+    const recorder = FakeMediaRecorder.last!;
+    recorder.stop = () => {
+      recorder.state = 'inactive';
+      recorder.dispatchEvent(Object.assign(new Event('dataavailable'), { data: new Blob([]) }));
+      recorder.dispatchEvent(new Event('stop'));
+    };
+    v.playTo(25);
+    await expect(p).rejects.toMatchObject({ code: 'interrupted' });
+    expect(v.muted).toBe(muted);
+    expect(v.stream.tracks.every((track) => track.stopped)).toBe(true);
+  });
+
   it('resumes playback when the player was playing, and uses requestVideoFrameCallback when present', async () => {
     const v = new FakeVideo();
     v.paused = false;
@@ -257,6 +273,15 @@ describe('record', () => {
     expect(v.muted).toBe(false);
     expect(v.volume).toBe(1);
     expect(v.playbackRate).toBe(1.5);
+  });
+
+  it('uses WebM on blob players that may switch resolution during capture', async () => {
+    const v = new FakeVideo();
+    v.currentSrc = 'blob:https://example.test/stream';
+    const { p } = await started(v);
+    v.playTo(25);
+    expect((await p).mime).toBe('video/webm;codecs=vp9,opus');
+    expectRestored(v);
   });
 
   it('picks the next mime when MP4 is not supported', async () => {
@@ -403,6 +428,80 @@ describe('interruptions', () => {
     const v = new FakeVideo();
     v.playResult = () => Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' }));
     await expectCode(createRecorder().record(v as unknown as HTMLVideoElement, range), 'interrupted', 'recordNeedsPlay');
+    expectRestored(v);
+  });
+
+  it('holds playback while queued 4K frames finish without extending the selection', async () => {
+    const v = new FakeVideo();
+    v.currentSrc = 'blob:https://example.test/adaptive';
+    const { p } = await started(v);
+    // The player can change rendition after capture begins.
+    v.videoWidth = 3840;
+    v.videoHeight = 2160;
+    vi.useFakeTimers();
+    v.playTo(25);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(v.paused).toBe(true);
+    expect(v.currentTime).toBe(25);
+    v.dispatchEvent(new Event('playing'));
+    expect(FakeMediaRecorder.last?.state).toBe('paused');
+    await vi.advanceTimersByTimeAsync(500);
+    expect((await p).duration).toBe(5);
+    expectRestored(v);
+  });
+
+  it('still drains queued frames when the player switches back from 4K just before the end', async () => {
+    const v = new FakeVideo();
+    v.currentSrc = 'blob:https://example.test/adaptive';
+    const { p } = await started(v);
+    v.videoWidth = 3840;
+    v.videoHeight = 2160;
+    vi.useFakeTimers();
+    v.playTo(24.9);
+    await vi.advanceTimersByTimeAsync(100);
+    v.videoWidth = 1280;
+    v.videoHeight = 720;
+    v.playTo(25);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(FakeMediaRecorder.last?.state).toBe('paused');
+    await vi.advanceTimersByTimeAsync(800);
+    expect((await p).duration).toBe(5);
+    expect(vi.getTimerCount()).toBe(0);
+    expectRestored(v);
+  });
+
+  it('does not delay completion for an earlier 4K rendition that has already drained', async () => {
+    const v = new FakeVideo();
+    v.currentSrc = 'blob:https://example.test/adaptive';
+    const { p } = await started(v);
+    vi.useFakeTimers();
+    v.videoWidth = 3840;
+    v.videoHeight = 2160;
+    v.playTo(23);
+    v.videoWidth = 1280;
+    v.videoHeight = 720;
+    await vi.advanceTimersByTimeAsync(2000);
+    v.playTo(25);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeMediaRecorder.last?.state).toBe('inactive');
+    expect((await p).duration).toBe(5);
+    expectRestored(v);
+  });
+
+  it('cancels a pending 4K finish without saving or leaking a timer', async () => {
+    const v = new FakeVideo();
+    v.currentSrc = 'blob:https://example.test/adaptive';
+    v.videoWidth = 3840;
+    v.videoHeight = 2160;
+    const ac = new AbortController();
+    const { p } = await started(v, { signal: ac.signal });
+    vi.useFakeTimers();
+    v.playTo(25);
+    await vi.advanceTimersByTimeAsync(100);
+    ac.abort();
+    await vi.advanceTimersByTimeAsync(1);
+    await expectCode(p, 'cancelled');
+    expect(vi.getTimerCount()).toBe(0);
     expectRestored(v);
   });
 

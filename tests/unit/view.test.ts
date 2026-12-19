@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   LADDER,
@@ -185,19 +187,28 @@ describe('timeline palette', () => {
     const [r, g, b] = c.map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)) as [number, number, number];
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
-  // The glass rgb(14 14 16 / .92), on its own and over a white video frame.
-  const grounds = [[14, 14, 16], [33, 33, 35]].map((g) => lum(g.map((v) => v / 255)));
+  /** Colourfulness (max − min channel, 0–1) and hue in degrees. */
+  const chroma = (hex: string) => {
+    const [r, g, b] = rgb(hex);
+    const mx = Math.max(r, g, b);
+    const d = mx - Math.min(r, g, b);
+    const h = d === 0 ? 0 : mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return { c: d, h: h * 60 };
+  };
+  // The bar's ground (styles.ts SMOKE): warm ink rgb(36 28 33), solid and as its .91 glass over a white video frame.
+  const ink = [36, 28, 33];
+  const grounds = [ink, ink.map((v) => Math.round(v * 0.91 + 255 * 0.09))].map((g) => lum(g.map((v) => v / 255)));
   const contrast = (hex: string, ground: number) => (lum(rgb(hex)) + 0.05) / (ground + 0.05);
   const ratio = (a: string, b: string) => {
     const [x, y] = [lum(rgb(a)), lum(rgb(b))].sort((p, q) => q - p) as [number, number];
     return (x + 0.05) / (y + 0.05);
   };
 
-  it('the selection is the lime accent and everything outside it is a neutral grey', async () => {
+  it('the selection is the lime accent and everything outside it is a warm grey', async () => {
     const { DARK } = await import('../../src/ui/timeline');
     const p = DARK as unknown as Record<string, string>;
     expect([p.lit, p.sel, p.edge]).toEqual(['#e8ff5a', '#e8ff5a', '#e8ff5a']);
-    // Loaded or not must not change the colour: only the hatch says "not loaded".
+    // Loaded or not must not change the colour: only the broken baseline says "not loaded".
     const inside = [p.lit, p.litOff].filter(Boolean) as string[];
     const outside = [p.dim, p.dimOff].filter(Boolean) as string[];
     for (const a of inside) {
@@ -207,7 +218,25 @@ describe('timeline palette', () => {
         expect(ratio(a, b), `${a} vs ${b}`).toBeGreaterThanOrEqual(1.5);
       }
     }
-    for (const c of [p.dim, p.mark, p.chapter, p.needle, p.loaded, p.played, p.play, p.bracket]) expect(sat(c!), c).toBeLessThan(0.12);
+    // Greys with a little warmth, the ink's: barely colourful (at most 10 % between channels), hue red to yellow.
+    for (const c of [p.dim, p.mark, p.chapter, p.needle, p.loaded, p.played, p.play, p.bracket, p.label]) {
+      const { c: k, h } = chroma(c!);
+      expect(k, c).toBeLessThanOrEqual(0.1);
+      expect(h, c).toBeGreaterThanOrEqual(0);
+      expect(h, c).toBeLessThanOrEqual(60);
+    }
+  });
+
+  it('forced colours: "not loaded" is a broken baseline in the text colour, never a second Highlight-like colour', async () => {
+    const { forcedPalette } = await import('../../src/ui/timeline');
+    const p = forcedPalette('CanvasText', 'GrayText', 'Highlight', 'Canvas');
+    // In some contrast themes GrayText and Highlight are both bright (green and cyan): hue alone would tell them apart.
+    expect(p.gap).toBe('CanvasText');
+    expect([p.lit, p.sel, p.edge]).toEqual(['Highlight', 'Highlight', 'Highlight']);
+    // A distinct pattern remains visible even when both text and selection are bright.
+    const src = readFileSync(join(import.meta.dirname, '../../src/ui/timeline.ts'), 'utf8');
+    expect(src).toContain('c.setLineDash([3, 4]);');
+    expect(src).toContain('if (isZoomed(viewTo, scene.ws, scene.we) || viewK.ms) drawRail(c);');
   });
 
   it('every meaningful mark is 3:1 and the labels 4.5:1 on the ground, even over a white frame', async () => {

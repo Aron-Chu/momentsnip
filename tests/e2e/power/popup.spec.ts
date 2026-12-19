@@ -1,23 +1,11 @@
-// "Work on all sites" (dist/e2e-power): the popup switch, and what the worker does when the grant goes away.
-//
-// What automation cannot drive: Chrome's permission prompt. Turning the switch ON in a store build calls
-// chrome.permissions.request, whose prompt Playwright cannot answer; and in this build the three permissions
-// are required (pre-granted), so chrome.permissions.remove refuses them. The revoke below therefore goes
-// through Chrome's own "Site access" setting (chrome://extensions, via its developerPrivate API), which fires
-// the same chrome.permissions.onRemoved/onAdded events the worker listens to, and then sends the popup's own
-// follow-up message (pc/power-changed) from the real toolbar popup. The prompt and a real optional-permission
-// removal from the popup stay manual checks.
-//
-// popup.html opened in a tab is used for what a user sees (roles, names, text); messages from such a tab
-// carry sender.tab and the worker rightly refuses popup-only messages from it, so the messaging runs in the
-// real popup (chrome.action.openPopup).
+// Chrome Options runs as a top-level extension tab. This build requires all-site access.
+// Exercise refusal to remove required permissions and Chrome's separate site-access setting.
 import { expect, test, type Page } from '@playwright/test';
 import { startFixtureServer, type FixtureServer } from '../../fixtures/server.mjs';
 import { launchWithExtension, waitForVideo, type ExtensionSession } from '../helpers/extension';
 import {
   activeTabIdOf,
   FrameProbe,
-  openActionPopup,
   powerReady,
   registeredScripts,
   registryMirror,
@@ -65,11 +53,14 @@ async function setSiteAccess(access: 'ON_CLICK' | 'ON_ALL_SITES'): Promise<void>
   await page.close();
 }
 
-test('the popup shows "Work on all sites" on, and a refused removal leaves it on and says so', async () => {
+test('the settings tab shows "Work on all sites" on, and a refused removal leaves it on and says so', async () => {
   const popup = await openPopup();
   await expect(allSitesSwitch(popup)).toHaveAttribute('aria-checked', 'true');
+  await expect(popup.locator('#all-summary')).toBeVisible();
+  await expect(popup.locator('#all-summary')).toContainText('To find video sources, Momentsnip temporarily saves media addresses in this browser.');
+  await expect(popup.locator('#all-hint')).toBeHidden();
 
-  // The popup's Off path calls chrome.permissions.remove with exactly these; required ones are refused here.
+  // The switch’s Off path calls chrome.permissions.remove with exactly these; required ones are refused here.
   const removed = await popup.evaluate(() =>
     chrome.permissions.remove({ origins: ['<all_urls>'], permissions: ['webRequest', 'downloads'] }).then(
       (r) => `removed: ${r}`,
@@ -78,20 +69,7 @@ test('the popup shows "Work on all sites" on, and a refused removal leaves it on
   );
   expect(removed).toBe('refused: You cannot remove required permissions.');
 
-  // The real popup: the switch is on; turning it off is refused by Chrome, the worker confirms all-sites is
-  // still on, so the switch stays on and the reason is shown.
-  const real = await openActionPopup(session.context, session.worker, session.extensionId);
-  try {
-    await expect.poll(() => real.evaluate("document.body.hasAttribute('data-ready')")).toBe(true);
-    expect(await real.evaluate("document.getElementById('all').getAttribute('aria-checked')")).toBe('true');
-    await real.evaluate("document.getElementById('all').click()");
-    await expect.poll(() => real.evaluate("document.getElementById('all-msg').textContent")).toBe("Couldn't turn it off. Try again.");
-    expect(await real.evaluate("document.getElementById('all').getAttribute('aria-checked')")).toBe('true');
-    expect(await real.evaluate("chrome.runtime.sendMessage({ type: 'pc/power-changed' })")).toEqual({ allSites: true });
-  } finally {
-    await real.close();
-  }
-  // The same sentence and state in the tab copy, read the way assistive technology sees it.
+  expect(await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'pc/power-changed' }))).toEqual({ allSites: true });
   await allSitesSwitch(popup).click();
   await expect(popup.locator('#all-msg')).toHaveText("Couldn't turn it off. Try again.");
   await expect(allSitesSwitch(popup)).toHaveAttribute('aria-checked', 'true');
@@ -109,12 +87,9 @@ test('when the all-sites grant is revoked the worker unregisters boot.js, detach
   expect(await requestListenerAttached(session.worker)).toBe(true);
 
   await setSiteAccess('ON_CLICK');
-  const real = await openActionPopup(session.context, session.worker, session.extensionId);
-  try {
-    expect(await real.evaluate("chrome.runtime.sendMessage({ type: 'pc/power-changed' })")).toEqual({ allSites: false });
-  } finally {
-    await real.close();
-  }
+  const options = await openPopup();
+  expect(await options.evaluate(() => chrome.runtime.sendMessage({ type: 'pc/power-changed' }))).toEqual({ allSites: false });
+  await options.close();
 
   await expect.poll(() => registeredScripts(session.worker)).toEqual([]);
   await expect.poll(() => requestListenerAttached(session.worker)).toBe(false);
@@ -139,7 +114,7 @@ test('when the all-sites grant is revoked the worker unregisters boot.js, detach
   expect(await registryOf(session.worker, await activeTabIdOf(session.worker, page), 0)).toEqual([]);
   await probe.detach();
 
-  // Granted again (permissions.onAdded): registered and listening, and the popup shows it on.
+  // Granted again (permissions.onAdded): registered and listening, and the settings tab shows it on.
   await setSiteAccess('ON_ALL_SITES');
   await expect.poll(async () => (await registeredScripts(session.worker)).map((s) => s.id)).toEqual(['pc-boot']);
   await expect.poll(() => requestListenerAttached(session.worker)).toBe(true);

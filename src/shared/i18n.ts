@@ -1,5 +1,5 @@
 // Localized text from chrome.i18n. Every context that ships has it: the worker, the content
-// scripts, the popup and the offscreen document. No catalog is bundled.
+// scripts, the settings page and the offscreen document. No catalog is bundled.
 
 /**
  * Localized text for `key`. An unknown key, or a page script whose extension context is gone,

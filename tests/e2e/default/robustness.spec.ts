@@ -156,17 +156,30 @@ test('live HLS: the range cannot pass the live edge; a save from the seekable wi
   expect(Math.abs(info.duration - (range.end - range.start))).toBeLessThanOrEqual(1 / 30 + 1e-3);
 });
 
-test('the popup opened directly renders its status, and the switch shows all-sites off', async () => {
-  const page = await session.context.newPage();
-  await page.goto(`chrome-extension://${session.extensionId}/popup/popup.html`);
+test('the toolbar has no popup and Chrome Options opens the access and shortcut controls', async () => {
+  const action = await session.worker.evaluate(() => chrome.runtime.getManifest().action);
+  expect(action?.default_popup).toBeUndefined();
+  // Chrome may reuse the initial blank tab or create one.
+  const url = `chrome-extension://${session.extensionId}/popup/popup.html`;
+  await session.worker.evaluate(() => chrome.runtime.openOptionsPage());
+  const settingsPage = () => session.context.pages().find((p) => p.url() === url);
+  await expect.poll(() => !!settingsPage()).toBe(true);
+  const page = settingsPage()!;
   await expect(page.locator('body')).toHaveAttribute('data-ready', '');
-  await expect(page.locator('#title')).toHaveText('Momentsnip');
-  // The active tab is the popup page itself; without the tabs permission its URL is unknown to the popup, and by design
-  // (popup.ts isRestrictedUrl: unknown → let the worker try and report) it shows the neutral status, not the restricted one.
-  await expect(page.locator('#status')).toHaveText('Momentsnip looks at a tab only when you click this button or use the shortcut.');
-  await expect(page.locator('#clip')).toHaveText('Clip a video on this page');
+  await expect(page.locator('#title')).toHaveText('Momentsnip settings');
+  await expect(page.locator('#status')).toContainText('Click Momentsnip in the toolbar');
+  await expect(page.locator('#clip')).toHaveCount(0);
   const sw = page.getByRole('switch', { name: 'Work on all sites' });
   await expect(sw).toHaveAttribute('aria-checked', 'false');
   await expect(page.locator('#rights')).toHaveText('Only clip video you have the right to use.');
-  await expect(page.locator('#shortcut')).not.toBeEmpty();
+  await expect(page.locator('#all-summary')).toContainText('all sites and downloads');
+  await expect(page.locator('#all-summary')).toBeVisible();
+  await expect(page.locator('#all-summary')).toContainText('To find video sources, Momentsnip temporarily saves media addresses in this browser.');
+  await expect(page.locator('#all-hint')).toBeHidden();
+  await page.locator('#access-label').click();
+  await expect(page.locator('#all-hint')).toContainText('read and change all your data');
+  const shortcut = page.locator('#shortcut');
+  await expect(shortcut).not.toBeEmpty();
+  const [settings] = await Promise.all([session.context.waitForEvent('page'), shortcut.click()]);
+  await expect(settings).toHaveURL('chrome://extensions/shortcuts');
 });

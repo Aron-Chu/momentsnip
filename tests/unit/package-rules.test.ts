@@ -36,6 +36,17 @@ describe('R7 network guard', () => {
     expect(rules.networkProblems('content/engine.js', 'import("https://cdn.example/m.js")')).toHaveLength(2);
     expect(rules.networkProblems('popup/popup.html', '<a href="https://momentsnip.example/help">')).toHaveLength(1);
   });
+
+  it("allows the website's short addresses in the popup script only", () => {
+    const link = 'a.href="https://momentsnip.com/go/help"';
+    expect(rules.networkProblems('popup/popup.js', link)).toEqual([]);
+    expect(rules.networkProblems('popup/popup.html', '<a href="https://momentsnip.com/go/help">')).toHaveLength(1);
+    expect(rules.networkProblems('sw.js', link)).toHaveLength(1);
+    expect(rules.networkProblems('content/picker.js', link)).toHaveLength(1);
+    // Exact host: another site that ends in the name still fails.
+    expect(rules.networkProblems('popup/popup.js', 'u="https://go.momentsnip.com.example/x"')).toHaveLength(1);
+    expect(rules.networkProblems('popup/popup.js', 'u="https://evil-momentsnip.com/x"')).toHaveLength(1);
+  });
 });
 
 describe('blocked hosts in the store build', () => {
@@ -96,6 +107,15 @@ describe('validateBundles (the whole bundle scan, #65)', () => {
     expect(rules.networkProblems('content/picker.js', 'fetch("https://www.w3.org/x")')).toHaveLength(1);
   });
 
+  it('fails a bundle that still reads a message the build left out', () => {
+    const dropped = ['toastSavedHandoff'];
+    expect(validate(cleanDist(), { storeHosts: STORE, dropped }).problems).toEqual([]);
+    const picker = `${hosts}fetch(u);e.attachShadow({mode:"closed"});t("toastSavedHandoff")`;
+    expect(validate({ ...cleanDist(), 'content/picker.js': picker }, { storeHosts: STORE, dropped }).problems).toEqual([
+      'content/picker.js: reads message "toastSavedHandoff", which this build leaves out',
+    ]);
+  });
+
   it('is what validate-package runs on a dist folder', async () => {
     const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
@@ -116,5 +136,49 @@ describe('validateBundles (the whole bundle scan, #65)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('text in the store build', () => {
+  const textProblems = (rules as unknown as { storeTextProblems(c: object, p: Record<string, string>): string[] }).storeTextProblems;
+
+  it('fails a message or a page that names the editor hand-off or a loopback address', () => {
+    expect(textProblems({ a: { message: 'Save clip' } }, { 'popup/popup.html': '<p id="rights"></p>' })).toEqual([]);
+    const catalog = {
+      a: { message: 'Open Tiltup' },
+      b: { message: 'For example http://127.0.0.1:8096' },
+      c: { message: 'For example http://localhost:8096' },
+    };
+    expect(textProblems(catalog, { 'popup/popup.html': '<h2>Tiltup</h2>' })).toEqual([
+      'messages.json "a" names the editor hand-off or a loopback address',
+      'messages.json "b" names the editor hand-off or a loopback address',
+      'messages.json "c" names the editor hand-off or a loopback address',
+      'popup/popup.html names the editor hand-off or a loopback address',
+    ]);
+  });
+});
+
+describe('third-party notices', () => {
+  const notice = (rules as unknown as { noticeProblems(n: string, b: Record<string, string>): string[] }).noticeProblems;
+  const bundles = { 'content/engine.js': 'var x="mediabunny:workerUrl"', 'offscreen/offscreen.js': 'f()', 'offscreen/offscreen.html': '<script src="../content/engine.js">' };
+
+  it('passes when the notice names exactly the bundles with Mediabunny', () => {
+    expect(notice('bundled into content/engine.js only; offscreen/offscreen.html loads it', bundles)).toEqual([]);
+  });
+
+  it('fails a named bundle without it, and a bundle with it that is not named', () => {
+    expect(notice('bundled into content/engine.js and offscreen/offscreen.js', bundles)).toEqual([
+      'THIRD-PARTY-NOTICES.txt names offscreen/offscreen.js, which has no Mediabunny code',
+    ]);
+    expect(notice('bundled into offscreen/offscreen.js', bundles)).toEqual([
+      'THIRD-PARTY-NOTICES.txt names offscreen/offscreen.js, which has no Mediabunny code',
+      'content/engine.js has Mediabunny code that THIRD-PARTY-NOTICES.txt does not name',
+    ]);
+  });
+
+  it('matches the shipped notice against a store-like dist', async () => {
+    const { readFileSync } = await import('node:fs');
+    const text = readFileSync(new URL('../../static/THIRD-PARTY-NOTICES.txt', import.meta.url), 'utf8');
+    expect(notice(text, bundles)).toEqual([]);
   });
 });

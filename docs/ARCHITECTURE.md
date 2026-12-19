@@ -7,7 +7,9 @@ file is the seam between modules.
 ## Shape
 
 Chrome MV3, TypeScript, esbuild, no UI framework. One runtime dependency
-(Mediabunny, loaded only on the first Save). Six bundles:
+(Mediabunny, loaded only on the first Save). Store and browser-test builds
+run Terser after esbuild on the worker, boot and picker bundles. Property
+names are preserved. Development builds keep source maps. Six bundles:
 
 | Bundle | Entry | Runs in | Loaded when | Budget (gzip) |
 |---|---|---|---|---|
@@ -16,7 +18,7 @@ Chrome MV3, TypeScript, esbuild, no UI framework. One runtime dependency
 | `content/engine.js` | `src/engine/engine-content.ts` | same isolated world | first Save in that frame | 150 KB |
 | `content/boot.js` | `src/content/boot.ts` | isolated world, every frame | only with "Work on all sites" | 3 KB |
 | `offscreen/offscreen.js` | `src/offscreen/offscreen.ts` | offscreen document, after `content/engine.js` | only for extension-context copy | 1 KB with its HTML |
-| `popup/popup.js` | `src/popup/popup.ts` | action popup | popup opened | 4.5 KB with CSS and HTML |
+| `popup/popup.js` | `src/popup/popup.ts` | Chrome Options tab | settings opened | 4.5 KB with CSS and HTML |
 
 The extension ships one copy of the engine. `offscreen.html` loads
 `../content/engine.js` and then `offscreen.js` as classic scripts, so the host
@@ -32,6 +34,21 @@ translators), copied CSS is minified like the bundles, and
 `static/icons/icon.svg` (the source of the PNG icons) is not shipped
 (`STATIC_SKIP` in `scripts/build-config.mjs`).
 
+Targets: `dev` (no blocked hosts, source maps, the Tiltup hand-off), `store`
+(the blocked-host list, minified, no hand-off) and `e2e` / `e2e-power` (a test
+hook, no hand-off, so the end-to-end suite runs what the store ships). The
+hand-off is the Tiltup address in the settings page, Open Tiltup in the saved toast,
+`pc/open-handoff` and the synced `pc.settings`. It is built in only where
+`handoffFor(target)` is true, through the `__PC_HANDOFF__` define: code reads
+the define bare (`if (__PC_HANDOFF__)`, `__PC_HANDOFF__ && ...`) so esbuild
+drops the branch and the functions only it uses; read through an exported
+constant, the branch folds but those functions stay. Elsewhere the worker
+answers `pc/status` with the default settings and refuses `pc/open-handoff`.
+`dropHandoff` removes the settings markup and styles between `handoff` comment
+markers, and the shipped catalog leaves out `HANDOFF_MESSAGES`. Package
+validation fails a build whose code still reads a left-out message, and a
+store build whose messages or pages name Tiltup or a loopback address.
+
 Nothing is listed under `content_scripts` in the manifest and nothing is
 web-accessible. `boot.js` is registered at runtime with
 `chrome.scripting.registerContentScripts` when the user grants all-site access,
@@ -40,17 +57,30 @@ and unregistered when they revoke it.
 ## Permissions
 
 Required: `activeTab`, `scripting`, `storage`, `contextMenus`, `offscreen` (none
-of these shows an install warning). Optional, requested together by the popup's
-"Work on all sites" switch: host `<all_urls>`, `webRequest`, `downloads`.
+of these shows an install warning). Optional, requested together by the settings page’s
+"Work on all sites" switch: host `<all_urls>`, `webRequest`, `downloads`. That
+one request shows Chrome's "Read and change all your data on all websites" and
+"Manage your downloads" (`webRequest` adds no line), so the settings page’s help names
+both; turning the switch off removes all three.
+
+The manifest's `homepage_url` is `https://momentsnip.com/`. The settings page’s Help,
+Privacy and Report a problem links are plain `target="_blank"` anchors (no
+permission needed) whose addresses come from `SITE_LINKS` in
+`src/shared/site.ts`, short `momentsnip.com/go/...` addresses the site
+redirects. Only the settings page imports that file; package validation allows the
+`momentsnip.com` origin in `popup/popup.js` and nowhere else.
 
 ## Flows
 
 ### Invoke (default install)
 
 ```
-popup button* / Alt+Shift+C (no frame known)
+toolbar icon (action.onClicked) / shortcut (no frame known)
   -> sw: executeScript({ target: { tabId, allFrames: true }, files: ['content/picker.js'] })   (activeTab)
-  -> sw: 'pc/count' to every injected frame -> { videos, tooSmall, open? } (no answer = 0)
+  -> sw: 'pc/count' to every injected frame -> { videos, tooSmall, open?, loading?, handled? } (no answer = 0)
+       lone top frame, fully loaded and allowed -> single: true lets it act in one pass
+       handled -> no second activation message. A zero count still uses the no-video fallback.
+       still loading -> offer provisional choices and recount after load unless cancelled
        any open -> plain 'pc/activate' to that frame only (focuses its bar; no pills anywhere)
        total 1  -> 'pc/activate' { mode: 'open' } to that frame only (bar opens)
        total >1 -> 'pc/activate' { mode: 'pills', first, total } to every frame holding one
@@ -71,16 +101,18 @@ any frame ends picking there and sends `pc/picked`; the worker sends
 frame where picking ended gives focus back to the element that had it before,
 so the bar's Close can return it there too. The no-video sentence is chosen in the top frame:
 too small, then "turn on Work on all sites" (only when a cross-site frame of at
-least 200x112 exists and all-sites is off), then no video. A failed shortcut or
+least 200x112 exists and all-sites is off), then no video. A failed toolbar, shortcut or
 context-menu activation shows a `!` badge and the reason as the action title
-for that tab, cleared on the next success, popup open or page load. The
+for that tab, cleared on the next success or page load. The
 flagged tab ids live in `chrome.storage.session` (`pc.flagged`) and
 `tabs.onUpdated` is registered at the top level, so a restarted worker still
 clears the badge when the page loads again.
 
-\* The action has a popup, so the toolbar click opens the popup; its primary
-button sends `pc/activate-tab`. The popup counts as the user gesture that
-grants `activeTab`.
+The action has no default popup. Clicking the icon grants temporary tab
+access and calls the same activation handler as the shortcut. Chrome’s
+**Options** command opens `popup/popup.html` as a top-level extension tab.
+It cannot request activation of a web tab. Only that extension URL in frame
+zero may send `pc/power-changed`. The worker rechecks Chrome’s permissions.
 
 `picker.js` is idempotent: a second injection finds the first instance through
 a symbol on `globalThis` and just re-activates. It does not stay behind
@@ -90,7 +122,7 @@ that counted no video lets go at once, so the worker injects `picker.js` into
 the top frame again before it sends the no-video notice. The activation counts
 as done only when a picker there answers the notice; if that injection is
 refused and no picker answers, nothing was shown, so it reports the failure
-(popup message, or the badge for the shortcut and menu). The next invocation
+with the toolbar badge and tooltip. The next invocation
 injects a fresh instance.
 
 ### Bar ready
@@ -181,15 +213,21 @@ another one (an `EXT-X-MEDIA` video rendition), the range cannot be lined up
 and the engine stops with `unsupported`, which offers a recording. The remaining limit, a player that lags behind the
 playlist, is in REQUIREMENTS §11. Detection and Save check the DRM state again.
 
-**Engine fetch rules.** Every request (playlist, variant, segment, MP4 range,
-and the final URL after redirects) is checked with `isBlockedUrl` and fails
-with `blocked` before any byte is read. In the extension context, local
-addresses (`isLocalUrl`: loopback, private, link-local, `*.localhost`) are
-refused too unless the requesting page is itself local. Both checks run on the
-final URL, after the browser has followed redirects: a redirect to a local
-address, like a public name that resolves to one, is reached before the check,
-which then stops the run with nothing read or saved. 401/403/404/410 become
-`refused`; 5xx and dropped connections stay `network` with retries. A failure
+**Engine fetch rules.** Check playlists, variants, segments and MP4 ranges
+against the excluded sites before fetching and check the response URL before
+reading it. The privileged offscreen fetch omits credentials and sets
+`redirect: 'error'` for every request, including probes. Even a redirect to a
+permitted CDN stops the copy. A normal page fetch can follow redirects under
+the page's own access rules. Reject a local address in the privileged path
+unless the requesting page is itself local. URL checks do not verify which
+address a public name resolves to. HTTP 401, 403, 404 and 410 become
+`refused`. Server errors and dropped connections become `network`.
+
+Allow 15 seconds for headers. Start a fresh 15-second deadline for each
+pending body read. Nonempty bytes end that wait. Do not count time spent
+processing data or waiting for the consumer to request more. On a stall,
+cancel the reader and offer a retry. User cancellation stays separate.
+A failure
 on an origin that already answered readably in this run is `network`, unless
 the same URL never answered readably and fails on every try while the server
 still answers a no-cors HEAD: then it is `cors`.
@@ -227,14 +265,20 @@ segment. Engine tests pin both on a 2 fps rendition: six frames before a mark th
 next segment is read, and never the one after it; seven frames before, the next
 segment may or may not arrive. Mediabunny has no option that bounds either read:
 bounding them would need a hook on a second Mediabunny internal.
-Mediabunny keeps at most 32 MiB of fetched bytes (unlimited only for "download
-the whole file").
+Each ranged source uses a 2 MiB read cache. When the user approves downloading
+the whole file, the cache retains the bytes needed to seek backwards on a
+server without Range support. The fetch wrapper still enforces the byte limit.
 
 **Output file.** A plain MP4 with the index (moov) at the end
-(`fastStart: false`), streamed in 8 MiB parts into a Blob, not fragmented. The
-sink counts bytes as they arrive and stops with `too-large` past 1.5 GiB, so
-memory stays near the output size plus one part. The source's metadata tags
-(title, cover art) are not copied.
+(`fastStart: false`), streamed through a TransformStream into Response.blob().
+Writes wait for the consumer and are split into pieces of at most 1 MiB.
+A backward header patch finishes the stream and replaces the target bytes
+using Blob slices. Finalization checks the streamed length. Cancellation
+or a storage error aborts the writer. The output limit remains 1.5 GiB.
+Chrome chooses memory or temporary disk for the Blob. The write size
+does not cap total memory, including demuxer reads and whole-file input.
+The source's metadata tags (title, cover art) are
+not copied.
 
 **Frame-exact cut.** The copy starts at the keyframe before the start; the
 edit list hides the frames before the start. At the end, B-frames need a
@@ -257,7 +301,12 @@ level. The port reports `done` only on `complete`, with the file name Chrome
 actually used; `interrupted` reports an error. While it waits for the download
 the worker calls `downloads.search` and posts `progress` 1 every 20 s
 (`HEARTBEAT_MS`), so Chrome does not stop the idle worker and drop the port;
-the bar treats that as no change. Cancel from the user while the file is being
+the bar treats that as no change. A save needs the entire optional grant
+(origins, webRequest and downloads). The worker tracks the job before the
+grant check so revocation can also interrupt a pending start. On access
+loss it releases the session records, timers and offscreen resources.
+A download already handed to Chrome may still finish. The notice asks
+the user to check Downloads before trying again. Cancel from the user while the file is being
 saved cancels the download (`downloads.cancel`, or as soon as its id is known),
 so a cancelled clip is not saved. A port that only closes (tab closed or
 navigated) lets a started save finish. The document accepts messages
@@ -272,7 +321,7 @@ global is `unknown`.
 
 ```
 recorder.record(video, range): remember time/paused/volume/rate -> seek start ->
-  captureStream() + MediaRecorder -> play to end -> stop -> restore player -> Blob (mp4, or webm as fallback)
+  captureStream() + MediaRecorder -> play to end -> stop -> restore player -> Blob (WebM for blob sources, otherwise MP4 preferred)
 bitrate (pickBitrate): video = clamp(round(videoWidth * videoHeight * fps * 0.08), 2.5 Mbit/s, 8 Mbit/s),
   fps from the track settings (24..60, else 30); audio 128 kbit/s. The bitrate is set once from the
   starting rendition, so the floor equals Chrome's earlier 2.5 Mbit/s default: a switch-up is never
@@ -280,20 +329,49 @@ bitrate (pickBitrate): video = clamp(round(videoWidth * videoHeight * fps * 0.08
 interrupted (visibilitychange hidden, emptied/src change, seeking by the user) -> ClipError('interrupted')
 ```
 
+For a blob source the recording path selects WebM (VP9 or VP8) even if
+Chrome advertises MP4. On the DASH-IF Big Buck Bunny demo a 270p to 2160p
+switch produced undecodable H.264 frames in a fragmented MP4. A WebM can
+lack duration metadata or a seek index. Fast copy still produces MP4.
+
+For real-time recording above 1920 × 1080 pixels in total, the bar suggests
+1080p in the player. A video resize updates that hint without changing quality.
+For blob playback, remember the last high-resolution frame observed during
+recording. At the selected end, pause and wait for the remainder of 850 ms
+since that frame, even if the player just switched to a smaller rendition.
+Cancel, a hidden tab or a source change can interrupt this wait. MediaRecorder
+has no flush acknowledgement, so timing and frame pacing remain approximate.
+
+A stop event alone cannot prove the recorder emitted media. On Chrome 120
+a muted or zero-volume MSE player can finish with no bytes. Reject the
+empty result, restore the player and suggest a retry with sound enabled.
+On Chromium 151 the same muted player recorded audible audio.
+
 ### "Work on all sites"
 
 ```
-popup switch -> chrome.permissions.request({ origins:['<all_urls>'], permissions:['webRequest','downloads'] })
-  -> sendMessage('pc/power-changed')
-  -> sw: registerContentScripts([{ id:'pc-boot', js:['content/boot.js'], matches:['<all_urls>'], allFrames:true, runAt:'document_idle' }])
+Options switch -> request all URLs, webRequest and downloads together on click
+  -> permission event synchronizes registration even if Options closes
+  -> pc/power-changed reconciles the switch with the actual grant
+  -> register pc-boot (content/boot.js, all URLs, all frames, document_idle)
+        New navigations receive boot.js. Reload existing pages for hover controls.
+        Settings never stores a previous tab ID or targets one for injection.
         webRequest.onHeadersReceived, three listeners:
           frames:         <all_urls>, types main_frame/sub_frame, no headers -> clear that frame, or the
                           tab for a main_frame in frame 0 (a prerendered page loads as a main_frame
                           under its own frame id and clears only that frame)
           script fetches: *://*/*.{m3u8,m3u,mp4,m4v,mov}* (either case), types xmlhttprequest/other,
-                          responseHeaders -> registry
+                          responseHeaders -> check the exact URL in the requesting document's
+                          Resource Timing entries once after 180 ms -> registry only if confirmed
           element media:  <all_urls>, type media only, responseHeaders -> registry by Content-Type
                           (an extension-less MP4 or playlist the <video> element loads itself)
+        Excluded redirect hops visible to these filters mark a request ID in worker memory only.
+        Stop discovery at 4096 marks until revocation or worker restart. A script redirect from
+        an extension-less URL can hide the first hop. Resource Timing names the initial address,
+        so a destination alone is insufficient. Require a matching load finishing at or after the
+        headers (10 ms clock tolerance). Concurrent direct loads of that same URL are indistinguishable.
+        Missing or late entries, missing document IDs and inaccessible documents skip script discovery.
+        Recheck the grant before recording. No polling, response body reads or extra request listeners.
         registry: at most 100 tabs and 16 frames a tab (least recently active dropped), 20 entries a frame
                   (over that, the oldest non-playlist entry of a document other than the one just
                   recorded goes first, then the oldest non-playlist entry, then the oldest entry of
@@ -319,6 +397,11 @@ popup switch -> chrome.permissions.request({ origins:['<all_urls>'], permissions
                   is filed under the prerender's frame id and is not found after it is shown.
 ```
 
+When a frame has a DASH manifest, a request alone cannot distinguish a
+complete MP4 from a segment with an MP4 or M4V suffix. In that case keep
+the candidate for blocked-host checks and record the selected video. An
+MP4 linked directly by the video element can still use fast copy.
+
 An extension-less playlist fetched by a script player (hls.js and the like on a
 `blob:` source) matches neither media listener, so that video is recorded, not
 copied.
@@ -327,6 +410,16 @@ copied.
 boot.js: one passive pointerover listener; when the pointer rests on an eligible <video>, shows the Clip pill;
          a click asks the sw to inject picker.js into that frame and activate on that video.
 ```
+
+While `picker.js` has anything open in a frame (a bar, the picker's pills, a
+notice, or one on its way), its `Symbol.for('momentsnip.picker')` guard is set
+and `boot.js` shows no hover pill in that frame (`onOver` in
+`src/content/boot.ts`). Removing a picker pill exposes the video under it, and
+without the guard the hover pill would come back over the video the bar was
+just opened on, or stay behind after Esc. The cost: on a page with several
+videos, the others get no hover pill until the bar closes; right-click → "Clip
+a section" still moves the bar to them. A narrower guard (no pill only on the
+video that owns the bar) is the follow-up.
 
 ## Module ownership (one owner per file while building)
 
@@ -340,8 +433,8 @@ boot.js: one passive pointerover listener; when the pointer rests on an eligible
 | recorder | `src/record/recorder.ts` | |
 | content | `src/content/picker.ts`, `src/content/videos.ts`, `src/content/controller.ts`, `src/content/save.ts`, `src/content/boot.ts` | the state machine |
 | background | `src/background/sw.ts`, `src/background/registry.ts`, `src/background/power.ts`, `src/background/ext-clip.ts` | |
-| popup | `src/popup/popup.html`, `popup.css`, `popup.ts` | |
-| tooling | `scripts/size-budget.mjs`, `scripts/validate-package.mjs` (with `scripts/package-rules.mjs`: `validateBundles` runs the whole bundle scan and is unit tested on a fake dist; network calls only in the media bundles, documentation origins only in `content/engine.js`, no Mediabunny in `offscreen.js`, no other hard-coded remote origins, store build carries every blocked host), `scripts/demo-server.mjs`, `demo/`, `static/icons/`, `static/THIRD-PARTY-NOTICES.txt` | |
+| settings | `src/popup/popup.html`, `popup.css`, `popup.ts`, `src/shared/site.ts` (`SITE_LINKS`) | the Tiltup group only in builds with the hand-off |
+| tooling | `scripts/size-budget.mjs`, `scripts/validate-package.mjs` (with `scripts/package-rules.mjs`: `validateBundles` runs the whole bundle scan and is unit tested on a fake dist; network calls only in the media bundles, documentation origins only in `content/engine.js`, no Mediabunny in `offscreen.js`, the website's origin only in `popup/popup.js`, no other hard-coded remote origins, store build carries every blocked host, no code reads a message the build left out; `noticeProblems`: the notice names exactly the bundles with Mediabunny; `storeTextProblems`: no Tiltup or loopback address in store messages and pages), `scripts/make-icons.mjs` (PNG icons; the 128 px one is 96 × 96 artwork on a clear 128 × 128 canvas), `scripts/demo-server.mjs`, `demo/`, `static/icons/`, `static/THIRD-PARTY-NOTICES.txt` | |
 | tests | `tests/unit/*.test.ts` (owner of the module), `tests/fixtures/**`, `tests/e2e/**`, `playwright.config.ts` | |
 
 ## Rules for every module

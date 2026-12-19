@@ -224,7 +224,11 @@ export function openController(video: HTMLVideoElement, deps: ControllerDeps): C
     // playlist can be tied back to this video, by its length once detect() has read it; anything else is recorded.
     requestSource = !!bestSource && fromRequests(cands[0]);
     playlistSeconds = NaN;
-    source = bestSource?.kind !== 'hls' && ambiguousRequest() ? null : bestSource;
+    // DASH segments can have ordinary .mp4 or .m4v names. With a manifest in the
+    // same frame, don't treat a request alone as proof of a complete file. Keep
+    // bestSource for the blocked-host check even when recording instead.
+    const possibleSegment = requestSource && bestSource?.kind === 'mp4' && cands.some((c) => c.kind === 'dash');
+    source = possibleSegment || (bestSource?.kind !== 'hls' && ambiguousRequest()) ? null : bestSource;
   }
 
   function ambiguousRequest(): boolean {
@@ -283,7 +287,9 @@ export function openController(video: HTMLVideoElement, deps: ControllerDeps): C
       played: spans(video.played),
     };
   }
+  const highResolution = () => video.videoWidth * video.videoHeight > 1920 * 1080;
   const model: BarModel = {
+    highResolution: highResolution(),
     ...timeline(),
     mode: 'fast',
     state: { kind: 'ready' },
@@ -336,8 +342,10 @@ export function openController(video: HTMLVideoElement, deps: ControllerDeps): C
     ]);
     if (gen !== detectGen || closed || stopped) return;
     allSites = status.allSites;
-    settings = status.settings;
-    set({ handoff: !!settings.handoffUrl });
+    if (__PC_HANDOFF__) {
+      settings = status.settings;
+      set({ handoff: !!settings.handoffUrl });
+    }
     let cands = findSources(video, sourceDeps(registry));
     const best = cands[0];
     // An extension-less currentSrc (no registry entry in the default install): ask the server what it is.
@@ -671,7 +679,7 @@ export function openController(video: HTMLVideoElement, deps: ControllerDeps): C
     try {
       const { filename, confirmed } = await run;
       if (gen !== saveGen || stopped || closed) return;
-      const actions = settings.handoffUrl ? [action('open-handoff', 'actionOpenHandoff')] : [];
+      const actions = __PC_HANDOFF__ && settings.handoffUrl ? [action('open-handoff', 'actionOpenHandoff')] : [];
       setState(confirmed ? { kind: 'saved', filename, actions, confirmed } : { kind: 'saved', filename, actions });
     } catch (e) {
       if (gen !== saveGen || stopped || closed) return;
@@ -890,6 +898,10 @@ export function openController(video: HTMLVideoElement, deps: ControllerDeps): C
   listen(video, 'timeupdate', () => {
     set({ playhead: video.currentTime, played: spans(video.played) });
     checkPlaySelection();
+  }, passive);
+  listen(video, 'resize', () => {
+    const high = highResolution();
+    if (model.highResolution !== high) set({ highResolution: high });
   }, passive);
   listen(video, 'progress', () => {
     set({ buffered: bufferedSpans(video) });

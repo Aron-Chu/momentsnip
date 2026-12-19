@@ -1,10 +1,10 @@
-// Review gap (g), DESIGN §3: the layout depends on the bar's width only. On a 640 px (compact, two rows)
-// and a 960 px (one row) video, Save and Close/Cancel keep their exact place and the bar its height
+// Review gap (g), DESIGN §3: the layout depends on the bar's width only. On 640 and 960 px videos
+// the controls fit a single row, Save and Close/Cancel keep their exact place and the bar its height
 // through ready -> saving (or recording) -> saved, for MP4, HLS and record pages, and no control wraps.
 import { expect, test, type Page } from '@playwright/test';
 import { startFixtureServer, type FixtureServer } from '../../fixtures/server.mjs';
 import { activate, launchWithExtension, saveButton, waitForBarKind, waitForVideo, type ExtensionSession } from '../helpers/extension';
-import { focusedInBar, modeChip } from '../helpers/bar';
+import { collectDownloads, focusedInBar, modeChip } from '../helpers/bar';
 import { startLoggingProxy, type LoggingProxy } from '../helpers/proxy';
 
 interface Box {
@@ -16,6 +16,9 @@ interface Box {
 interface Layout {
   kind: string;
   bar: Box;
+  play: Box;
+  times: Box;
+  mode: Box;
   save: Box;
   /** The Close/Cancel slot (DESIGN §4: as wide as Cancel in every state). */
   slot: Box;
@@ -61,7 +64,9 @@ function layout(page: Page): Promise<Layout> {
     for (const el of root.querySelectorAll<HTMLElement>('button, .qw, .ro')) {
       if (!shown(el) || !el.textContent?.trim()) continue;
       const range = document.createRange();
-      range.selectNodeContents(el);
+      // Save has a separate 3 px progress fill at its bottom edge. Range
+      // includes that non-text box once progress is nonzero. Only the label can wrap.
+      range.selectNodeContents(el.matches('button.save') ? el.querySelector('.lbl')! : el);
       const lines: number[] = [];
       for (const r of range.getClientRects()) {
         if (r.height === 0 || r.width === 0) continue;
@@ -73,6 +78,9 @@ function layout(page: Page): Promise<Layout> {
     return {
       kind: bar.dataset.kind ?? '',
       bar: box(bar),
+      play: box(root.querySelector('.play')!),
+      times: box(root.querySelector('.ro')!),
+      mode: box(root.querySelector('.chip')!),
       save: box(root.querySelector('button.save')!),
       slot: box(root.querySelector('.end')!),
       end: box(end),
@@ -135,11 +143,20 @@ for (const width of [640, 960]) {
       // Close is the icon at the slot's end edge.
       expect(Math.abs(ready.end.x + ready.end.w - (ready.slot.x + ready.slot.w))).toBeLessThanOrEqual(0.5);
       expect(ready.wrapped).toEqual([]);
+      // Play sits beside the selection times and mode stays beside Save, even on wider players.
+      for (const box of [ready.play, ready.times, ready.mode]) {
+        expect(Math.abs(box.y + box.h / 2 - (ready.save.y + ready.save.h / 2))).toBeLessThanOrEqual(1);
+      }
+      for (const [a, b] of [[ready.play, ready.times], [ready.mode, ready.save]] as const) {
+        const gap = b.x - (a.x + a.w);
+        expect(gap).toBeGreaterThan(0);
+        expect(gap).toBeLessThanOrEqual(12);
+      }
       // The bar takes the video's width (DESIGN §3, rule 1) and sits below it.
       expect(Math.abs(ready.bar.w - width)).toBeLessThanOrEqual(1);
       expect(ready.bar.y).toBeGreaterThanOrEqual(video.y + video.height);
 
-      const download = page.waitForEvent('download', { timeout: 60_000 });
+      const downloads = collectDownloads(page);
       await saveButton(page).click();
       const busyKind = kind === 'record' ? 'recording' : 'saving';
       await waitForBarKind(page, busyKind);
@@ -155,7 +172,7 @@ for (const width of [640, 960]) {
       expectSameBox(busy.end, busy.slot, `${busyKind} cancel fills the slot`);
 
       proxy?.hold(false);
-      await download;
+      await expect.poll(() => downloads.length, { timeout: 60_000 }).toBe(1);
       await waitForBarKind(page, 'saved');
       const saved = await layout(page);
       console.log(`[layout ${width} ${kind}] ${busyKind} and saved match ready: bar h ${busy.bar.h.toFixed(1)} / ${saved.bar.h.toFixed(1)}`);

@@ -3,23 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="dark light">
-<title>Momentsnip</title>
+<title>Momentsnip settings</title>
+<link rel="icon" href="../icons/icon-48.png">
 <link rel="stylesheet" href="popup.css">
 <script src="popup.js" defer></script>
 </head>
 <body>
 <main class="pp">
   <header class="pp-head">
-    <svg class="pp-mark" viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" focusable="false" fill="currentColor">
-      <rect x="2" y="7" width="12" height="1" opacity="0.4"/>
-      <rect x="6" y="6" width="4" height="3" rx="0.5"/>
-      <path d="M4 3h2v1H5v7h1v1H4z M12 3h-2v1h1v7h-1v1h2z"/>
-    </svg>
+    <img class="pp-mark" src="../icons/icon-48.png" width="28" height="28" alt="">
     <h1 id="title" class="pp-title"></h1>
   </header>
 
   <section class="pp-top">
-    <button id="clip" class="pp-primary" type="button" aria-describedby="status"></button>
     <p id="status" class="pp-status" role="status" aria-live="polite"></p>
   </section>
 
@@ -28,11 +24,16 @@
       <div class="pp-row">
         <label id="all-label" class="pp-label" for="all"></label>
         <button id="all" class="pp-switch" type="button" role="switch" aria-checked="false"
-                aria-labelledby="all-label" aria-describedby="all-hint all-msg"><span class="pp-knob"></span></button>
+                aria-labelledby="all-label" aria-describedby="all-summary all-hint all-msg"><span class="pp-knob"></span></button>
       </div>
-      <p id="all-hint" class="pp-hint"></p>
+      <p id="all-summary" class="pp-hint"></p>
+      <details class="pp-access">
+        <summary id="access-label"></summary>
+        <p id="all-hint" class="pp-hint"></p>
+      </details>
       <p id="all-msg" class="pp-msg" aria-live="polite"></p>
     </div>
+    <!-- handoff -->
     <div class="pp-group">
       <div class="pp-row">
         <h2 id="make-title" class="pp-label"></h2>
@@ -50,13 +51,24 @@
       </div>
       <p id="url-msg" class="pp-msg" aria-live="polite"></p>
     </div>
+    <!-- /handoff -->
   </section>
 
-  <p id="shortcut" class="pp-quiet"></p>
+  <div class="pp-quiet">
+    <button type="button" id="downloads" aria-describedby="files-hint"></button>
+    <p id="files-hint" class="pp-hint" role="status"></p>
+    <button type="button" id="shortcut"></button>
+    <p role="status" id="shortcut-msg"></p>
+  </div>
 
   <footer class="pp-foot">
     <p id="rights"></p>
     <p id="privacy"></p>
+    <p class="pp-go">
+      <a id="go-help" target="_blank" rel="noreferrer"></a>
+      <a id="go-privacy" target="_blank" rel="noreferrer"></a>
+      <a id="go-report" target="_blank" rel="noreferrer"></a>
+    </p>
   </footer>
 </main>
 </body>

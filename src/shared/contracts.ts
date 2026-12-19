@@ -14,6 +14,13 @@
 declare const __PC_TARGET__: 'dev' | 'store' | 'e2e' | 'e2e-power';
 declare const __PC_BLOCKED_HOSTS__: string[];
 declare const __PC_E2E__: boolean;
+declare global {
+  /**
+   * The editor hand-off (Tiltup) is in this build: `handoffFor` in scripts/build-config.mjs. Read it
+   * bare, never through an exported constant, so esbuild drops the hand-off code from builds without it.
+   */
+  const __PC_HANDOFF__: boolean;
+}
 
 export const BUILD_TARGET: 'dev' | 'store' | 'e2e' | 'e2e-power' =
   typeof __PC_TARGET__ === 'undefined' ? 'dev' : __PC_TARGET__;
@@ -26,15 +33,15 @@ export const IS_E2E: boolean = typeof __PC_E2E__ === 'undefined' ? false : __PC_
 // Limits (REQUIREMENTS §2, §5)
 // ---------------------------------------------------------------------------
 
+export const MAX_FAST_CLIP = 600;
+
 export const LIMITS = {
   /** Shortest clip, seconds. */
   minClip: 1,
   /** Longest fast-copy clip, seconds. */
-  maxFastClip: 600,
+  maxFastClip: MAX_FAST_CLIP,
   /** Longest real-time recording, seconds. */
   maxRecordClip: 300,
-  /** Longest video Make accepts, seconds: past it the bar says so but still saves (REQUIREMENTS §6). */
-  makeClip: 60,
   /** Default selection length when the bar opens, seconds. */
   defaultClip: 30,
   /** A video must be at least this big on screen to be eligible. */
@@ -155,6 +162,9 @@ export interface EngineResult {
   info: EngineInfo;
 }
 
+/** The service worker only needs this error. Keep the other engine messages out of its bundle. */
+export const LOCAL_ADDRESS = 'pc:local-address';
+
 /**
  * Fixed `ClipError.message` values the engine uses when one code needs two
  * different user sentences. They cross the page / worker / offscreen
@@ -162,7 +172,7 @@ export interface EngineResult {
  */
 export const ENGINE_MSG = {
   /** code 'blocked': the target is a loopback, private or link-local address (extension-context copy only). */
-  localAddress: 'pc:local-address',
+  localAddress: LOCAL_ADDRESS,
   /** code 'too-large': "download the whole file" was chosen and the whole file is over the limit. */
   wholeFileTooLarge: 'pc:whole-file-too-large',
   /** code 'unknown': a live window moved on so far that the chosen section can no longer be cut exactly. */
@@ -297,6 +307,8 @@ export interface BarModel {
    * "MP4 · 360p", "HLS · 1080p", or "30 s takes 30 s" when recording. May be empty.
    */
   modeDetail: string;
+  /** Intrinsic picture exceeds the pixel count of a 1080p frame. */
+  highResolution?: boolean;
   /** True while "Play selection" is playing: the control shows Pause and stops it. */
   playingSelection?: boolean;
   marks: TimelineMarks;
@@ -306,7 +318,7 @@ export interface BarModel {
   height: number | null;
   /** Longest range allowed in the current mode, seconds. */
   maxClip: number;
-  /** A Make address is set: a range past LIMITS.makeClip gets a hint. */
+  /** Whether a Tiltup address is set (builds with the hand-off only). */
   handoff?: boolean;
 }
 
@@ -344,47 +356,51 @@ export interface ClipBar {
 // ---------------------------------------------------------------------------
 
 export interface Settings {
-  /** ReplayForge base URL for the "Open Make" hand-off (+ /editor); empty hides it. */
+  /** Tiltup base address for the "Open Tiltup" hand-off (+ /editor); empty hides it. Builds with the hand-off only. */
   handoffUrl: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = { handoffUrl: '' };
+export const POWER: chrome.permissions.Permissions = { origins: ['<all_urls>'], permissions: ['webRequest', 'downloads'] };
+
 export const SETTINGS_KEY = 'pc.settings';
 
 /** Longest URL Momentsnip accepts from a page, a message or storage. */
 export const MAX_URL = 4096;
 
-/** True for an http(s) URL no longer than MAX_URL. */
-export function isHttpUrl(v: unknown): v is string {
-  if (typeof v !== 'string' || v.length > MAX_URL) return false;
+/** Parse a bounded http(s) URL once for validation and classification. */
+export function parseHttpUrl(v: unknown): URL | null {
+  if (typeof v !== 'string' || v.length > MAX_URL) return null;
   try {
     const u = new URL(v);
-    return u.protocol === 'http:' || u.protocol === 'https:';
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function isHttpUrl(v: unknown): v is string {
+  return parseHttpUrl(v) !== null;
 }
 
 // ---------------------------------------------------------------------------
 // Messages
 // ---------------------------------------------------------------------------
 
-/** content/popup -> service worker (chrome.runtime.sendMessage). */
+/** content/settings -> service worker (chrome.runtime.sendMessage). */
 export type ToWorker =
   /** Inject content/engine.js into the sender's frame. */
   | { type: 'pc/inject-engine' }
   /** Media URLs the worker saw for the sender's tab+frame (empty unless "Work on all sites" is on). */
   | { type: 'pc/registry-get' }
   | { type: 'pc/status' }
-  /** Popup only: invoke Momentsnip on a tab. */
-  | { type: 'pc/activate-tab'; tabId: number }
   /**
    * Content (boot.js Clip pill) only: inject the picker into the sender's frame and activate it.
    * Refused (`ok: false`) without "Work on all sites". boot.js leaves the clicked video under
    * `Symbol.for('momentsnip.clicked')` in the frame's isolated world for the picker to take.
    */
   | { type: 'pc/activate-frame'; srcUrl?: string }
-  /** Popup only: reflect a permission grant/revoke the popup just performed. */
+  /** Settings only: reflect a permission grant or revocation. */
   | { type: 'pc/power-changed' }
   /** Open the hand-off URL in a new tab. */
   | { type: 'pc/open-handoff' }
@@ -399,7 +415,6 @@ export interface WorkerReplies {
   'pc/inject-engine': { ok: true } | { ok: false; error: string };
   'pc/registry-get': { candidates: SourceCandidate[] };
   'pc/status': { allSites: boolean; settings: Settings; target: string };
-  'pc/activate-tab': { ok: boolean; error?: string };
   'pc/activate-frame': { ok: boolean; error?: string };
   'pc/power-changed': { allSites: boolean };
   'pc/open-handoff': { ok: boolean };
@@ -426,14 +441,17 @@ export type ToContent =
       total?: number;
     }
   /**
-   * Count eligible videos in this frame without showing anything. A toolbar,
-   * popup or shortcut activation first counts every frame, then sends
+   * Count eligible videos in this frame. A lone top frame with single set
+   * may act once loaded and acknowledge with handled. Otherwise the worker
+   * counts every frame without showing anything, then sends
    * `pc/activate` with mode 'open' to the one frame that holds the only
    * eligible video, or mode 'pills' to every frame that holds one when there
    * are several. One activation never opens more than one bar. Without `mode`
    * a frame behaves as 'open' (one eligible video opens the bar, more show pills).
    */
-  | { type: 'pc/count' }
+  | { type: 'pc/count'; single?: boolean }
+  /** Wait once in the first loading document. The reply is false when picking ends early. */
+  | { type: 'pc/settle' }
   /**
    * Top frame only: no frame found an eligible video. The picker chooses the
    * sentence ('needs-all-sites' when the page has iframes and all-sites is off).
@@ -451,7 +469,8 @@ export interface ContentReplies {
    * then only focuses that bar (plain `pc/activate` to that frame) and shows
    * no pills anywhere: a second activation never leads to a second bar.
    */
-  'pc/count': { videos: number; tooSmall: number; open?: boolean };
+  'pc/count': { videos: number; tooSmall: number; open?: boolean; loading?: boolean; handled?: boolean };
+  'pc/settle': { ok: boolean };
   'pc/notice': { ok: true };
   'pc/ping': { ok: true };
   'pc/cancel-picking': { ok: true };
@@ -504,9 +523,9 @@ export function isBlockedHost(hostname: string, blocked: readonly string[] = BLO
  * that is about to read or record media checks the media URL with this, not
  * only the page's own hostname. Unparseable input is not blocked.
  */
-export function isBlockedUrl(url: string, blocked: readonly string[] = BLOCKED_HOSTS): boolean {
+export function isBlockedUrl(url: string | undefined, blocked: readonly string[] = BLOCKED_HOSTS): boolean {
   try {
-    return isBlockedHost(new URL(url).hostname, blocked);
+    return !!url && isBlockedHost(new URL(url).hostname, blocked);
   } catch {
     return false;
   }
@@ -520,19 +539,19 @@ export function isLocalHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/\.+$/, '').replace(/^\[|\]$/g, '');
   if (h === 'localhost' || h.endsWith('.localhost')) return true;
   const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
-  if (v4) {
-    const a = Number(v4[1]);
-    const b = Number(v4[2]);
-    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
-  }
+  if (v4) return localV4Prefix(Number(v4[1]), Number(v4[2]));
   if (!h.includes(':')) return false;
   const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
   if (mapped) {
     const hi = parseInt(mapped[1]!, 16);
-    const lo = parseInt(mapped[2]!, 16);
-    return isLocalHost(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+    return localV4Prefix(hi >> 8, hi & 255);
   }
   return h === '::' || h === '::1' || /^f[cd]/.test(h) || /^fe[89ab]/.test(h);
+}
+
+// The blocked IPv4 ranges depend only on the first two octets, including IPv4 mapped into IPv6.
+function localV4Prefix(a: number, b: number): boolean {
+  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
 
 /** isLocalHost for an absolute URL. Unparseable input is not local. */

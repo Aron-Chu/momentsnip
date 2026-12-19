@@ -10,27 +10,29 @@ function isOwnHost(el: Element): boolean {
   return el.localName.startsWith('momentsnip-');
 }
 
-function collect(root: Document | ShadowRoot, depth: number, out: HTMLVideoElement[]): void {
+function collect(root: Document | ShadowRoot, depth: number, out: HTMLVideoElement[], frames?: HTMLIFrameElement[]): void {
   for (const v of root.querySelectorAll('video')) out.push(v);
+  // Only the no-video fallback asks for frames. Reuse this walk for players inside web components.
+  if (frames) for (const f of root.querySelectorAll<HTMLIFrameElement>('iframe, frame')) frames.push(f);
   if (depth >= MAX_SHADOW_DEPTH) return;
   // One pass over the elements of this root; only runs on invoke, never in the background.
   for (const el of root.querySelectorAll('*')) {
     const sr = el.shadowRoot;
-    if (sr && !isOwnHost(el)) collect(sr, depth + 1, out);
+    if (sr && !isOwnHost(el)) collect(sr, depth + 1, out, frames);
   }
 }
 
 /** Every <video> in the document and its open shadow roots, outside Momentsnip's own UI. */
-function allVideos(root: Document): HTMLVideoElement[] {
+function allVideos(root: Document, frames?: HTMLIFrameElement[]): HTMLVideoElement[] {
   const out: HTMLVideoElement[] = [];
-  collect(root, 0, out);
+  collect(root, 0, out, frames);
   return out.filter((v) => !v.closest('momentsnip-bar, momentsnip-pill'));
 }
 
-export function findVideos(root: Document): { eligible: HTMLVideoElement[]; tooSmall: number } {
+export function findVideos(root: Document, frames?: HTMLIFrameElement[]): { eligible: HTMLVideoElement[]; tooSmall: number } {
   const eligible: HTMLVideoElement[] = [];
   let tooSmall = 0;
-  for (const v of allVideos(root)) {
+  for (const v of allVideos(root, frames)) {
     const rect = v.getBoundingClientRect();
     if (isEligible(v, rect, LIMITS)) {
       eligible.push(v);

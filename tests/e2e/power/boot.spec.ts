@@ -23,7 +23,8 @@ test.beforeEach(async () => {
   ext = `chrome-extension://${session.extensionId}/`;
   // syncPower runs on install; the registration is what every page load depends on.
   await expect.poll(() => registeredScripts(session.worker)).toEqual([
-    { id: 'pc-boot', js: ['content/boot.js'], allFrames: true, matches: ['<all_urls>'] },
+    // Never on a blocked host or its subdomains (R8; e2e builds block blocked.localhost).
+    { id: 'pc-boot', js: ['content/boot.js'], allFrames: true, matches: ['<all_urls>'], excludeMatches: ['*://*.blocked.localhost/*'] },
   ]);
 });
 test.afterEach(async () => {
@@ -112,11 +113,19 @@ test('idle boot.js: no timers, no animation frames and no DOM nodes until the po
 
   // Control: the probe does catch each kind of call (here from the page's own world).
   const seen = probe.timers.length;
-  await page.evaluate(() => {
-    clearInterval(setInterval(() => undefined, 1000));
-    return new Promise((r) => requestAnimationFrame(() => r(null)));
-  });
-  expect(new Set(probe.timers.slice(seen).map((t) => t.kind))).toEqual(new Set(['setInterval', 'requestAnimationFrame']));
+  // Run the control as a page task. DevTools evaluation can suppress the
+  // first instrumentation pause when the command itself installs the timer.
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      channel.port2.close();
+      clearInterval(setInterval(() => undefined, 1000));
+      requestAnimationFrame(() => resolve());
+    };
+    channel.port2.postMessage(null);
+  }));
+  await expect.poll(() => new Set(probe.timers.slice(seen).map((t) => t.kind))).toEqual(new Set(['setInterval', 'requestAnimationFrame']));
 
   // The pointer arrives: exactly one timer from boot.js (the rest delay), then the pill. This also shows the
   // probe does see timers from boot.js's isolated world, so the empty list above is a real measurement.
@@ -274,14 +283,13 @@ test('no pill on a tiny video, and none on a blocked host', async () => {
   await expect(pills(tiny)).toHaveCount(0);
   await tinyProbe.detach();
 
-  // blocked.localhost (R8 in e2e builds): boot.js loads but adds no listener at all.
+  // blocked.localhost (R8 in e2e builds): Chrome does not inject boot.js at all (excludeMatches), so no
+  // listener either. tests/e2e/power/blocked.spec.ts covers subdomains, frames and the registry.
   const blocked = await session.context.newPage();
   const probe = await FrameProbe.attach(session.context, blocked);
   await blocked.goto(`http://blocked.localhost:${server.port}/pages/mp4.html`);
   await waitForVideo(blocked);
-  await expect.poll(() => probe.scriptUrls(ext)).toEqual([BOOT()]);
-  // The isolated world exists (boot.js ran there) and holds no listener.
-  expect(probe.worlds(ext)).not.toEqual([]);
+  expect(probe.scriptUrls(ext)).toEqual([]);
   expect(await extListeners(probe)).toEqual([]);
   await blocked.locator('video').hover();
   await blocked.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))));

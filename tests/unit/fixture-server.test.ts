@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
@@ -43,20 +44,24 @@ beforeAll(async () => {
   await writeFile(join(root, 'secret.txt'), 'nope');
 });
 afterAll(() => rm(root, { recursive: true, force: true }));
+// Close our raw client before the fixture tears down its loopback sockets.
+let agent: http.Agent;
 afterEach(async () => {
+  agent?.destroy();
   await server?.close();
   server = null;
 });
 
 async function start(o: { cors?: boolean; exposeHeaders?: boolean; range?: boolean; refuseFetches?: number } = {}): Promise<FixtureServer> {
+  agent = new http.Agent({ keepAlive: true });
   server = await mod.startFixtureServer({ ...o, root, port: 0 });
   return server;
 }
 
-/** Raw request, so the path reaches the server without URL normalisation. */
+/** Use the same HTTP client for HEAD and raw paths. This avoids fetch closing the socket on HEAD. */
 function raw(port: number, path: string, method = 'GET', headers: Record<string, string> = {}) {
   return new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }>((ok, fail) => {
-    const req = http.request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path, method, headers, agent }, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (c: Buffer) => chunks.push(c));
       res.on('end', () => ok({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }));
@@ -121,15 +126,18 @@ describe('startFixtureServer', () => {
 
   it('toggles CORS headers', async () => {
     const on = await start();
-    const a = await fetch(`${on.url}/media/clip.mp4`, { method: 'HEAD' });
-    expect(a.headers.get('access-control-allow-origin')).toBe('*');
-    expect(a.headers.get('access-control-expose-headers')).toContain('Content-Range');
+    const a = await raw(on.port, '/media/clip.mp4', 'HEAD');
+    expect(a.status).toBe(200);
+    expect(a.headers['access-control-allow-origin']).toBe('*');
+    expect(a.headers['access-control-expose-headers']).toContain('Content-Range');
+    agent.destroy();
     await on.close();
     server = null;
     const off = await start({ cors: false });
-    const b = await fetch(`${off.url}/media/clip.mp4`, { method: 'HEAD' });
-    expect(b.headers.get('access-control-allow-origin')).toBeNull();
-    expect(b.headers.get('access-control-expose-headers')).toBeNull();
+    const b = await raw(off.port, '/media/clip.mp4', 'HEAD');
+    expect(b.status).toBe(200);
+    expect(b.headers['access-control-allow-origin']).toBeUndefined();
+    expect(b.headers['access-control-expose-headers']).toBeUndefined();
   });
 
   it('exposeHeaders: false allows the origin but exposes only safelisted headers', async () => {
@@ -144,15 +152,19 @@ describe('startFixtureServer', () => {
 
   it('logs a request as soon as it arrives, and idle() waits for open responses', async () => {
     const s = await start();
-    const req = http.request({ host: '127.0.0.1', port: s.port, path: '/media/big.mp4' });
-    const got = new Promise<http.IncomingMessage>((ok) => req.on('response', ok));
+    const req = http.request({ host: '127.0.0.1', port: s.port, path: '/media/big.mp4', agent });
+    const got = once(req, 'response');
     req.end();
-    const res = await got; // headers are in; the body cannot finish until it is read
+    const [res] = (await got) as [http.IncomingMessage]; // headers are in; the body cannot finish until it is read
     expect(s.requests).toEqual([{ method: 'GET', path: '/media/big.mp4', search: '', range: null, dest: '', status: 0, bytes: 0 }]);
     let idle = false;
     const done = s.idle().then(() => (idle = true));
+    // A server can finish writing before the client consumes the last buffered
+    // bytes. Wait for both sides so teardown cannot reset an in-flight response.
+    const drained = once(res, 'end');
     res.resume();
-    await done;
+    await Promise.all([done, drained]);
+    expect(res.complete).toBe(true);
     expect(idle).toBe(true);
     expect(s.requests[0]).toMatchObject({ status: 200, bytes: BIG });
     await s.idle(); // already idle: resolves at once
@@ -197,9 +209,9 @@ describe('startFixtureServer', () => {
 
   it('serves /plain/<name> as media/<name>.mp4 typed video/mp4, with Range and HEAD, and nothing else', async () => {
     const s = await start();
-    const head = await fetch(`${s.url}/plain/clip?sig=abc`, { method: 'HEAD' });
+    const head = await raw(s.port, '/plain/clip?sig=abc', 'HEAD');
     expect(head.status).toBe(200);
-    expect(head.headers.get('content-type')).toBe('video/mp4');
+    expect(head.headers['content-type']).toBe('video/mp4');
     const part = await fetch(`${s.url}/plain/clip`, { headers: { Range: 'bytes=0-0' } });
     expect(part.status).toBe(206);
     expect((await part.arrayBuffer()).byteLength).toBe(1);

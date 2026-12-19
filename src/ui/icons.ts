@@ -1,8 +1,8 @@
 /** Inline SVG strings. All are decorative (aria-hidden); controls carry their own names. */
 
-/** The Momentsnip mark (static/icons/icon.svg without its tile): two brackets around a segment, in currentColor. */
+/** The same two transparent eyes as the 16 px toolbar mark, drawn in one ink. */
 export const MARK =
-  '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" class="mk" fill="currentColor"><rect x="2" y="7" width="12" height="1" opacity=".4"/><rect x="6" y="6" width="4" height="3" rx=".5"/><path d="M4 3h2v1H5v7h1v1H4zM12 3h-2v1h1v7h-1v1h2z"/></svg>';
+  '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" class="mk"><path fill="currentColor" fill-rule="evenodd" d="M2 6Q-2 0 2 2l4 1 4-2q1-1 1 3c6 0 6 8 1 8v3l-5-2-5 2v-3Q-1 9 2 6M7 6v3h2V6m2 0v3h2V6"/></svg>';
 
 export const PLAY =
   '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z" fill="currentColor"/></svg>';

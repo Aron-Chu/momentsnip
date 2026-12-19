@@ -1,9 +1,10 @@
-// Visual check of the toolbar popup. Bundles src/popup/popup.ts to a temp folder next to
-// copies of popup.html/css, fakes the chrome.* APIs it calls, and writes tests/popup/shots/*.png.
+// Visual check of the toolbar popup. Bundles src/popup/popup.ts to a temp popup/ folder next to
+// copies of popup.html/css (and an icons/ folder beside it, as in the build, so the header mark
+// loads), fakes the chrome.* APIs it calls, and writes tests/popup/shots/*.png.
 // Run from clipper-extension: node tests/popup/shoot-popup.mjs [name-prefix]
 import { chromium } from '@playwright/test';
 import { build } from 'esbuild';
-import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,19 +15,21 @@ const only = process.argv[2];
 await mkdir(OUT, { recursive: true });
 
 const tmp = await mkdtemp(join(tmpdir(), 'pc-popup-'));
+const page = join(tmp, 'popup');
 await build({
   entryPoints: [join(root, 'src/popup/popup.ts')],
-  outfile: join(tmp, 'popup.js'),
+  outfile: join(page, 'popup.js'),
   bundle: true,
   format: 'iife',
   target: 'chrome120',
   logLevel: 'warning',
-  define: { __PC_TARGET__: '"dev"', __PC_BLOCKED_HOSTS__: '[]', __PC_E2E__: 'false' },
+  define: { __PC_TARGET__: '"dev"', __PC_BLOCKED_HOSTS__: '[]', __PC_E2E__: 'false', __PC_HANDOFF__: 'true' },
 });
-await copyFile(join(root, 'src/popup/popup.html'), join(tmp, 'popup.html'));
-await copyFile(join(root, 'src/popup/popup.css'), join(tmp, 'popup.css'));
+await copyFile(join(root, 'src/popup/popup.html'), join(page, 'popup.html'));
+await copyFile(join(root, 'src/popup/popup.css'), join(page, 'popup.css'));
+await cp(join(root, 'static/icons'), join(tmp, 'icons'), { recursive: true });
 const catalog = JSON.parse(await readFile(join(root, 'static/_locales/en/messages.json'), 'utf8'));
-const URL_ = pathToFileURL(join(tmp, 'popup.html')).href;
+const URL_ = pathToFileURL(join(page, 'popup.html')).href;
 
 /** Runs in the page before popup.js. `cfg` is the scenario. */
 function fakeChrome({ catalog, cfg }) {
@@ -88,7 +91,7 @@ try {
   await shot('restricted', { url: 'chrome://settings/' });
   await shot('all-sites-on', { allSites: true });
   await shot('denied', { grant: false }, {}, (p) => p.click('#all'));
-  // Make's address sits behind "Set up Make" (and Edit once set).
+  // Tiltup's address sits behind "Set up Tiltup" (and Edit once set).
   await shot('make-form', {}, {}, (p) => p.click('#make-edit'));
   await shot('url-invalid', {}, {}, async (p) => {
     await p.click('#make-edit');

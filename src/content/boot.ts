@@ -10,11 +10,17 @@
  * A right-click leaves the video under the pointer for the menu's activation.
  * No polling, no observers.
  */
-import { LIMITS, isBlockedHost, type ToWorker, type WorkerReplies } from '../shared/contracts';
+import { isBlockedHost, type ToWorker, type WorkerReplies } from '../shared/contracts';
 import { createPill } from '../ui/pill';
 
 /** Pointer rest before the pill shows. */
 const REST_MS = 300;
+/**
+ * LIMITS.minVideoWidth and minVideoHeight (src/shared/contracts.ts), as literals: importing LIMITS would put
+ * the whole object in this bundle. tests/unit/boot.test.ts keeps them equal.
+ */
+export const MIN_VIDEO_WIDTH = 200;
+export const MIN_VIDEO_HEIGHT = 112;
 /**
  * The video whose pill was clicked, or that was under the pointer at the last right-click, for the
  * picker to open. Both scripts run in this frame's one isolated world, so the element itself passes:
@@ -42,8 +48,7 @@ const label = (key: string, fallback: string): string => {
 
 function big(video: HTMLVideoElement): boolean {
   const r = video.getBoundingClientRect();
-  const d = video.duration;
-  return r.width >= LIMITS.minVideoWidth && r.height >= LIMITS.minVideoHeight && (d > 0 || d === Infinity);
+  return r.width >= MIN_VIDEO_WIDTH && r.height >= MIN_VIDEO_HEIGHT && video.duration > 0;
 }
 
 function hide(): void {
@@ -54,42 +59,37 @@ function hide(): void {
   shown = null;
 }
 
+// Keep one listener set per isolated world, even after a repeated injection.
+const world = globalThis as typeof globalThis & { momentsnipBoot?: boolean };
+
 function stopListening(): void {
+  delete world.momentsnipBoot;
   hide();
   document.removeEventListener('pointerover', onOver, true);
   document.removeEventListener('contextmenu', onMenu, true);
+  chrome.runtime.onMessage.removeListener(onPower);
 }
 
-function clip(video: HTMLVideoElement): void {
+// A synchronous throw means this injection was orphaned by an extension reload.
+// A rejected reply alone can be a transient worker failure.
+async function send<M extends Extract<ToWorker, { type: 'pc/status' | 'pc/activate-frame' }>>(msg: M): Promise<WorkerReplies[M['type']] | undefined> {
+  try {
+    return chrome.runtime.sendMessage(msg).catch(() => undefined);
+  } catch {
+    stopListening();
+    return undefined;
+  }
+}
+
+async function clip(video: HTMLVideoElement): Promise<void> {
   hide();
   const src = video.currentSrc;
   const msg: Extract<ToWorker, { type: 'pc/activate-frame' }> = { type: 'pc/activate-frame' };
   if (/^https?:/.test(src)) msg.srcUrl = src;
   const g = globalThis as Record<symbol, unknown>;
   g[CLICKED] = video;
-  // The picker takes it while the worker activates; whatever is left goes with the answer.
-  const done = (): void => {
-    if (g[CLICKED] === video) delete g[CLICKED];
-  };
-  try {
-    chrome.runtime.sendMessage(msg).catch(() => undefined).finally(done);
-  } catch {
-    // The extension was reloaded or removed: this copy of boot.js is orphaned.
-    done();
-    stopListening();
-  }
-}
-
-/**
- * True or false from the worker, undefined when it could not answer. The page may have loaded before
- * the user turned "Work on all sites" off: Chrome then keeps this script running, so it asks.
- */
-function allSites(): Promise<boolean | undefined> {
-  const msg: ToWorker = { type: 'pc/status' };
-  return chrome.runtime.sendMessage(msg).then(
-    (r: WorkerReplies['pc/status'] | undefined) => r?.allSites,
-    () => undefined,
-  );
+  await send(msg);
+  if (g[CLICKED] === video) delete g[CLICKED];
 }
 
 /** `hit` is what the pointer rests on: the video, or a player's layer over it. */
@@ -113,16 +113,11 @@ function show(video: HTMLVideoElement, hit: Element): void {
   const onScroll = (e: Event): void => {
     if ((e.target as Node).contains?.(hit)) hide();
   };
-  for (const el of els) el.addEventListener('pointerout', onOut, { passive: true });
-  addEventListener('scroll', onScroll, { capture: true, passive: true });
-  shown = {
-    video,
-    pill,
-    off: () => {
-      for (const el of els) el.removeEventListener('pointerout', onOut);
-      removeEventListener('scroll', onScroll, true);
-    },
-  };
+  const ac = new AbortController();
+  const options = { passive: true, signal: ac.signal };
+  for (const el of els) el.addEventListener('pointerout', onOut, options);
+  addEventListener('scroll', onScroll, { ...options, capture: true });
+  shown = { video, pill, off: () => ac.abort() };
 }
 
 const isVideo = (n: unknown): n is HTMLVideoElement => n instanceof HTMLVideoElement;
@@ -141,6 +136,8 @@ function under(e: MouseEvent): HTMLVideoElement | undefined {
 }
 
 function onOver(e: PointerEvent): void {
+  // Removing a picker pill exposes the video underneath, even without mouse movement.
+  if ((globalThis as Record<symbol, unknown>)[Symbol.for('momentsnip.picker')]) return;
   const target = under(e);
   if (!target || shown?.video === target) return;
   // Shadow DOM shows this listener the host: its pointerout comes when the pointer leaves the host.
@@ -155,20 +152,10 @@ function onOver(e: PointerEvent): void {
   };
   hit.addEventListener('pointerout', cancel, { passive: true });
   pending = cancel;
-  timer = window.setTimeout(() => {
-    let on: Promise<boolean | undefined>;
-    try {
-      on = allSites();
-    } catch {
-      // The extension was reloaded or removed: this copy of boot.js is orphaned.
-      stopListening();
-      return;
-    }
-    void on.then((yes) => {
-      if (yes === false) stopListening();
-      // Still resting here: the pointer did not leave and no other video took over meanwhile.
-      else if (yes && pending === cancel) show(target, hit);
-    });
+  timer = window.setTimeout(async () => {
+    const yes = (await send({ type: 'pc/status' }))?.allSites;
+    if (yes === false) stopListening();
+    else if (yes && pending === cancel) show(target, hit);
   }, REST_MS);
 }
 
@@ -182,7 +169,14 @@ function onMenu(e: MouseEvent): void {
   (globalThis as Record<symbol, unknown>)[CLICKED] = under(e);
 }
 
-if (!isBlockedHost(location.hostname)) {
+function onPower(m: { type?: string } | undefined): void {
+  if (m?.type === 'pc/off') stopListening();
+}
+
+if (!isBlockedHost(location.hostname) && !world.momentsnipBoot) {
+  world.momentsnipBoot = true;
   document.addEventListener('pointerover', onOver, { capture: true, passive: true });
   document.addEventListener('contextmenu', onMenu, { capture: true, passive: true });
+  // "Work on all sites" was turned off (src/background/power.ts): the Clip button goes now.
+  chrome.runtime.onMessage.addListener(onPower);
 }

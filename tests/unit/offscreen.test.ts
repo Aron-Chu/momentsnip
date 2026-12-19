@@ -52,6 +52,18 @@ describe('offscreen messages', () => {
     expect(clipSection).toHaveBeenLastCalledWith(REQ, expect.objectContaining({ refuseLocal: false, allowFullDownload: true }));
   });
 
+  it('prevents credential and redirect overrides on privileged media reads and probes', async () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response());
+    onWorkerMessage(clip(), WORKER);
+    const { fetchFn } = clipSection.mock.calls[0]![1] as { fetchFn: typeof fetch };
+    for (const method of ['GET', 'HEAD']) {
+      const signal = new AbortController().signal;
+      const headers = { Range: 'bytes=0-99' };
+      await fetchFn(REQ.url, { method, signal, headers, credentials: 'include', redirect: 'follow' });
+      expect(request).toHaveBeenLastCalledWith(REQ.url, { method, signal, headers, credentials: 'omit', redirect: 'error' });
+    }
+  });
+
   it('passes the engine’s fixed error messages to the worker unchanged', async () => {
     // content/engine.js is another bundle with its own ClipError class: its errors match by name and code.
     const foreign = (code: string, message: string) => Object.assign(new Error(message), { name: 'ClipError', code });

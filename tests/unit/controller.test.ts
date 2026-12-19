@@ -291,6 +291,62 @@ describe('mode and model', () => {
     expect(bar.focused).toBe(1);
   });
 
+  it.each(['m4v', 'mp4'])('records a DASH player instead of copying an observed .%s fragment', async (suffix) => {
+    const ctx = setup();
+    ctx.video.currentSrc = 'blob:https://site.test/1';
+    ctx.deps.registry = async () => [
+      { url: 'https://cdn.test/movie.mpd', kind: 'dash', from: 'registry', score: 1 },
+      { url: 'https://cdn.test/rendition_0.' + suffix, kind: 'mp4', from: 'registry', score: 2 },
+    ];
+    const { bar } = open(ctx);
+    await tick();
+    expect(bar.model.mode).toBe('record');
+    bar.cb.onSave();
+    await tick(10);
+    expect(ctx.record).toHaveBeenCalledTimes(1);
+    expect(ctx.clip).not.toHaveBeenCalled();
+  });
+
+  it('keeps a player’s direct MP4 when a DASH manifest was also requested', async () => {
+    const ctx = setup();
+    ctx.video.currentSrc = 'https://site.test/movie.mp4';
+    ctx.deps.registry = async () => [{ url: 'https://cdn.test/movie.mpd', kind: 'dash', from: 'registry', score: 1 }];
+    const { bar } = open(ctx);
+    await tick();
+    expect(bar.model.mode).toBe('fast');
+  });
+
+  it('still blocks a restricted media URL when a DASH manifest is present', async () => {
+    const ctx = setup();
+    ctx.video.currentSrc = 'blob:https://site.test/1';
+    ctx.deps.registry = async () => [
+      { url: 'https://cdn.test/movie.mpd', kind: 'dash', from: 'registry', score: 1 },
+      { url: 'https://cdn.blocked.localhost/rendition_0.m4v', kind: 'mp4', from: 'registry', score: 2 },
+    ];
+    const { bar } = open(ctx);
+    await tick();
+    expect(bar.model.state).toMatchObject({ kind: 'stop', reason: 'blocked-host' });
+    expect(ctx.record).not.toHaveBeenCalled();
+  });
+
+  it('tracks intrinsic player resolution as a stream changes quality', async () => {
+    const ctx = setup();
+    ctx.video.currentSrc = 'blob:https://site.test/1';
+    ctx.video.videoWidth = 3840;
+    ctx.video.videoHeight = 2160;
+    const { bar } = open(ctx);
+    await tick();
+    expect(bar.model.highResolution).toBe(true);
+    ctx.video.videoWidth = 1920;
+    ctx.video.videoHeight = 1080;
+    ctx.video.dispatchEvent(new Event('resize'));
+    expect(bar.model.highResolution).toBe(false);
+    ctx.video.videoWidth = 1440;
+    ctx.video.videoHeight = 2560;
+    ctx.video.dispatchEvent(new Event('resize'));
+    expect(bar.model.highResolution).toBe(true);
+  });
+
   it('records when nothing fetchable is found (blob: source)', async () => {
     const ctx = setup();
     ctx.video.currentSrc = 'blob:https://site.test/1';
@@ -660,7 +716,7 @@ describe('save', () => {
     expect(bar.model.state).toEqual({ kind: 'saved', filename: 'clip-my-show-0m45s-1m15s.mp4', actions: [] });
   });
 
-  it('offers the hand-off only when a ReplayForge URL is set', async () => {
+  it('offers the hand-off only when a Tiltup address is set', async () => {
     const ctx = setup({ handoffUrl: 'https://rf.test' });
     const { bar } = open(ctx);
     await tick();

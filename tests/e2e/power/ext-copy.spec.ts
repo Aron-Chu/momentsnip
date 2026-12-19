@@ -109,7 +109,7 @@ test('a no-CORS MP4 is saved through the offscreen document and chrome.downloads
     await expect(toast).toBeVisible();
     await expect(toast).toHaveAttribute('data-done', '');
     // It names the file Chrome saved (Playwright's download folder gives it a GUID name).
-    await expect(toast.locator('.tt')).toHaveText(`Saved ${basename(d.filename)} to Downloads.`);
+    await expect(toast.locator('.tt')).toHaveText(`Saved ${basename(d.filename)}. Find it in Downloads.`);
     expect(await toast.locator('.ti path').getAttribute('d')).toBe(pathOf(CHECK));
     expect(pathOf(CHECK)).not.toBe(pathOf(DOWN));
     // The worker ran the clip in the offscreen document, which is gone again.

@@ -3,17 +3,22 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SETTINGS_KEY } from '../../src/shared/contracts';
+import { SITE_LINKS } from '../../src/shared/site';
 import { t } from '../../src/shared/i18n';
+
+import { handoffEditorUrl } from '../../src/shared/settings';
+
+it('builds a clean editor address from a previously synced base', () => {
+  expect(handoffEditorUrl('https://user:pass@site.test/base/?q=1#old')).toBe('https://site.test/base/editor#snip');
+});
 
 const HTML = readFileSync(join(import.meta.dirname, '../../src/popup/popup.html'), 'utf8');
 
 interface Opts {
-  url?: string;
   allSites?: boolean;
   grant?: boolean;
   handoffUrl?: string;
   shortcut?: string;
-  activate?: { ok: boolean; error?: string };
   /** The worker does not answer pc/status, so the popup reads storage itself. */
   noWorker?: boolean;
   /** Stored as-is, bypassing the popup's own check. */
@@ -30,15 +35,18 @@ function makeChrome(o: Opts = {}) {
         return { allSites: state.allSites, settings: { handoffUrl: state.sync[SETTINGS_KEY]?.handoffUrl ?? '' }, target: 'dev' };
       case 'pc/power-changed':
         return { allSites: state.allSites };
-      case 'pc/activate-tab':
-        return o.activate ?? { ok: true };
     }
     return undefined;
   });
   const chrome = {
     runtime: { sendMessage },
-    tabs: { query: vi.fn(async () => [{ id: 7, url: o.url ?? 'https://example.com/watch' }]) },
+    tabs: {
+      create: vi.fn(async (_opts: { url: string }) => ({})),
+      query: vi.fn(),
+    },
+    scripting: { executeScript: vi.fn(async () => []) },
     permissions: {
+      contains: vi.fn(async () => state.allSites),
       request: vi.fn(async () => {
         if (o.grant ?? true) state.allSites = true;
         return o.grant ?? true;
@@ -90,71 +98,63 @@ describe('popup html', () => {
     expect(HTML).toContain('href="popup.css"');
     expect(HTML).toContain('src="popup.js"');
   });
+
+  it('names no web address itself: the links take theirs from SITE_LINKS', () => {
+    expect(HTML).not.toMatch(/https?:\/\//);
+  });
 });
 
-describe('status', () => {
-  it('leads with the button, then says when Momentsnip looks at the tab; sets lang/dir', async () => {
+describe('links to the website', () => {
+  it('Help, Privacy and Report a problem open the short addresses in a new tab, after the access controls', async () => {
     await open();
-    expect($('clip').compareDocumentPosition($('status')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect($('clip').getAttribute('aria-describedby')).toBe('status');
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('.pp-foot a')];
+    expect(links.map((a) => [a.textContent, a.href])).toEqual([
+      [t('popupLinkHelp'), SITE_LINKS.help],
+      [t('popupLinkPrivacy'), SITE_LINKS.privacy],
+      [t('popupLinkReport'), SITE_LINKS.report],
+    ]);
+    expect(links.map((a) => a.textContent)).toEqual(['Help', 'Privacy', 'Report a problem']);
+    for (const a of links) {
+      expect(a.target).toBe('_blank');
+      expect(a.rel).toBe('noreferrer');
+    }
+    // Keyboard focus reaches the switch first, whatever the build adds below it.
+    const focusable = [...document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')].filter(
+      (el) => !el.closest('[hidden]') && el.getAttribute('tabindex') !== '-1',
+    );
+    expect(focusable[0]).toBe($('all'));
+    expect(focusable.slice(-3)).toEqual(links);
+  });
+
+  it('are the redirects on momentsnip.com, the address Chrome shows as the homepage', () => {
+    const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../../manifest.base.json'), 'utf8'));
+    expect(manifest.homepage_url).toBe('https://momentsnip.com/');
+    expect(SITE_LINKS).toEqual({
+      help: 'https://momentsnip.com/go/help',
+      privacy: 'https://momentsnip.com/go/privacy',
+      report: 'https://momentsnip.com/go/report',
+    });
+  });
+});
+
+describe('settings', () => {
+  it('explains toolbar activation without reading or injecting into a tab', async () => {
+    const { chrome } = await open();
+    expect(document.querySelector('#clip')).toBeNull();
+    expect(document.title).toBe(t('popupTitle'));
     expect($('status').textContent).toBe(t('popupStatusOnClick'));
-    expect($('clip').textContent).toBe(t('popupClipButton'));
-    expect($('clip').getAttribute('aria-disabled')).toBeNull();
+    expect(chrome.tabs.query).not.toHaveBeenCalled();
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
     expect(document.documentElement.lang).toBe('en-GB');
     expect(document.documentElement.dir).toBe('ltr');
     expect($('rights').textContent).toBe(t('rightsLine'));
     expect($('privacy').textContent).toBe(t('privacyLine'));
   });
 
-  it.each(['chrome://settings', 'https://chromewebstore.google.com/detail/x', 'https://chrome.google.com/webstore/x', 'about:blank'])(
-    'restricted page %s disables the primary',
-    async (url) => {
-      const { chrome } = await open({ url });
-      expect($('status').textContent).toBe(t('popupRestricted'));
-      expect($('clip').getAttribute('aria-disabled')).toBe('true');
-      $('clip').click();
-      await flush();
-      expect(chrome.runtime.sendMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'pc/activate-tab' }));
-    },
-  );
-
-  it('with Work on all sites on, says Momentsnip runs everywhere; a restricted page still says it cannot run', async () => {
-    await open({ allSites: true });
+  it('checks the actual grant if the worker is unavailable', async () => {
+    await open({ noWorker: true, allSites: true });
+    expect($('all').getAttribute('aria-checked')).toBe('true');
     expect($('status').textContent).toBe(t('popupStatusAllSites'));
-    await open({ allSites: true, url: 'chrome://settings' });
-    expect($('status').textContent).toBe(t('popupRestricted'));
-  });
-
-  it('a tab with no readable URL is not called restricted', async () => {
-    const { mod } = await open();
-    expect(mod.isRestrictedUrl(undefined)).toBe(false);
-    expect(mod.isRestrictedUrl('file:///C:/v.mp4')).toBe(false);
-  });
-});
-
-describe('activate', () => {
-  it('closes the popup on ok', async () => {
-    const { chrome } = await open();
-    $('clip').click();
-    await flush();
-    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({ type: 'pc/activate-tab', tabId: 7 });
-    expect(window.close).toHaveBeenCalled();
-  });
-
-  it('shows the failure sentence inline', async () => {
-    await open({ activate: { ok: false, error: 'Nope.' } });
-    $('clip').click();
-    await flush();
-    expect(window.close).not.toHaveBeenCalled();
-    expect($('status').textContent).toBe('Nope.');
-    expect($('status').dataset.tone).toBe('bad');
-  });
-
-  it('falls back to the generic failure when the worker gives no reason', async () => {
-    await open({ activate: { ok: false } });
-    $('clip').click();
-    await flush();
-    expect($('status').textContent).toBe(t('popupActivateFailed'));
   });
 });
 
@@ -168,11 +168,21 @@ describe('Work on all sites', () => {
     $('all').click();
     // synchronous: still inside the user gesture
     expect(chrome.permissions.request).toHaveBeenCalledWith(POWER);
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
     await flush();
     await flush();
     expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({ type: 'pc/power-changed' });
     expect($('all').getAttribute('aria-checked')).toBe('true');
     expect($('all-msg').textContent).toBe('');
+  });
+
+  it('does not target an existing tab after a grant and explains reload', async () => {
+    const { chrome } = await open();
+    $('all').click();
+    await flush();
+    expect(chrome.tabs.query).not.toHaveBeenCalled();
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+    expect($('all-summary').textContent).toContain('Reload');
   });
 
   it('its label turns it too', async () => {
@@ -203,15 +213,21 @@ describe('Work on all sites', () => {
   });
 
   it('off, explains what it adds and what Chrome will ask; on, the access it holds and how to remove it', async () => {
-    await open();
+    const { chrome } = await open();
     expect($('all-hint').textContent).toBe(t('popupAllSitesAdds'));
-    expect($('all-hint').textContent).toMatch(/read and change data on all websites/);
+    // One prompt asks for all sites and downloads together, so the hint names both of Chrome's lines.
+    expect($('all-hint').textContent).toMatch(/read and change all your data on all websites and to manage your downloads/);
     $('all').click();
+    expect(chrome.permissions.request).toHaveBeenCalledWith(
+      expect.objectContaining({ origins: ['<all_urls>'], permissions: expect.arrayContaining(['downloads']) }),
+    );
     await flush();
     await flush();
     expect($('all-hint').textContent).toBe(t('popupAllSitesOn'));
-    expect($('all-hint').textContent).toMatch(/until you turn this off/);
+    expect($('all-hint').textContent).toMatch(/all your data on all websites and manage your downloads until you turn this off/);
     expect($('status').textContent).toBe(t('popupStatusAllSites'));
+    // The access is said once, under the switch, not again under the button.
+    expect($('status').textContent).not.toMatch(/data|site|download/i);
     $('all').click();
     await flush();
     await flush();
@@ -219,20 +235,19 @@ describe('Work on all sites', () => {
     expect($('status').textContent).toBe(t('popupStatusOnClick'));
   });
 
-  it('a failure to open on the page is not overwritten by the switch', async () => {
-    await open({ activate: { ok: false, error: 'Nope.' } });
-    $('clip').click();
-    await flush();
-    await flush();
+  it('ignores a second click while a permission request is pending', async () => {
+    const { chrome } = await open();
     $('all').click();
+    $('all').click();
+    expect(chrome.permissions.request).toHaveBeenCalledTimes(1);
+    expect($('all').getAttribute('aria-busy')).toBe('true');
     await flush();
-    await flush();
-    expect($('status').textContent).toBe('Nope.');
+    expect($('all').hasAttribute('aria-busy')).toBe(false);
   });
 });
 
-describe('Make', () => {
-  it('without an address: says what it adds, the field waits behind Set up Make', async () => {
+describe('Tiltup', () => {
+  it('without an address: says what it adds, the field waits behind Set up Tiltup', async () => {
     await open();
     expect($('make-title').textContent).toBe(t('popupMakeTitle'));
     expect($('make-dest').textContent).toBe(t('popupMakeOff'));
@@ -251,15 +266,15 @@ describe('Make', () => {
     expect($('make-edit').textContent).toBe(t('popupMakeSetUp'));
   });
 
-  it('with an address: shows where Open Make goes, with Edit and Remove', async () => {
+  it('with an address: shows where Open Tiltup goes, with Edit and Remove', async () => {
     await open({ handoffUrl: 'http://localhost:8096/' });
-    expect($('make-dest').textContent).toBe(t('popupMakeOn', 'http://localhost:8096/editor'));
+    expect($('make-dest').textContent).toBe(t('popupMakeOn', 'http://localhost:8096/editor#snip'));
     expect($('make-edit').textContent).toBe(t('popupMakeEdit'));
     expect($('make-clear').hidden).toBe(false);
     expect($('make-clear').textContent).toBe(t('popupMakeRemove'));
   });
 
-  it('Remove clears the address, says so, and leaves focus on Set up Make', async () => {
+  it('Remove clears the address, says so, and leaves focus on Set up Tiltup', async () => {
     const { state } = await open({ handoffUrl: 'http://localhost:8096' });
     $('make-clear').focus();
     $('make-clear').click();
@@ -273,7 +288,7 @@ describe('Make', () => {
     expect(document.activeElement).toBe($('make-edit'));
   });
 
-  it('a saved address updates where Open Make goes; a wrong one keeps the field open', async () => {
+  it('a saved address updates where Open Tiltup goes; a wrong one keeps the field open', async () => {
     await open();
     $('make-edit').click();
     const input = $('url') as HTMLInputElement;
@@ -287,14 +302,14 @@ describe('Make', () => {
     input.dispatchEvent(new Event('change'));
     await flush();
     await flush();
-    expect($('make-dest').textContent).toBe(t('popupMakeOn', 'https://rf.example.test/base/editor'));
+    expect($('make-dest').textContent).toBe(t('popupMakeOn', 'https://rf.example.test/base/editor#snip'));
     $('make-edit').click();
     expect($('make-form').hidden).toBe(true);
     expect($('make-edit').textContent).toBe(t('popupMakeEdit'));
   });
 });
 
-describe('ReplayForge address', () => {
+describe('Tiltup address', () => {
   const type = async (v: string) => {
     const input = $('url') as HTMLInputElement;
     input.value = v;
@@ -326,7 +341,7 @@ describe('ReplayForge address', () => {
     expect(($('url') as HTMLInputElement).value).toBe('');
   });
 
-  it.each(['localhost:8096', 'ftp://x.test', 'javascript:alert(1)', 'not a url'])('rejects %s', async (v) => {
+  it.each(['https://user@example.test', 'https://example.test/?q=1', 'https://example.test/#demo', 'localhost:8096', 'ftp://x.test', 'javascript:alert(1)', 'not a url'])('rejects %s', async (v) => {
     const { chrome } = await open();
     await type(v);
     expect($('url-msg').textContent).toBe(t('popupHandoffInvalidHttp'));
@@ -417,15 +432,51 @@ describe('ReplayForge address', () => {
   });
 });
 
+it('opens the browser downloads list on demand without inspecting tabs or requesting access', async () => {
+  const { chrome } = await open();
+  expect(chrome.tabs.create).not.toHaveBeenCalled();
+  $('downloads').click();
+  await flush();
+  expect(chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://downloads/' });
+  expect(chrome.tabs.query).not.toHaveBeenCalled();
+  expect(chrome.permissions.request).not.toHaveBeenCalled();
+  chrome.tabs.create.mockRejectedValueOnce(new Error('Unavailable'));
+  $('downloads').click();
+  await flush();
+  expect($('files-hint').textContent).toContain('chrome://downloads/');
+});
+
 describe('shortcut', () => {
+  it('rereads the command on returning from Chrome shortcuts without a focus event', async () => {
+    const { chrome } = await open({ shortcut: '' });
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    try {
+      chrome.commands.getAll.mockResolvedValue([{ name: 'clip-video', shortcut: 'Alt+Shift+C' }]);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await flush();
+      expect($('shortcut').textContent).toBe(t('popupShortcutNone'));
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await flush();
+      expect($('shortcut').querySelector('kbd')?.textContent).toBe('Alt+Shift+C');
+    } finally {
+      hidden.mockRestore();
+    }
+  });
+
   it('shows the real binding', async () => {
     await open({ shortcut: 'Ctrl+Shift+Y' });
     expect($('shortcut').textContent).toBe(t('popupShortcut', 'Ctrl+Shift+Y'));
-    expect($('shortcut').textContent).toContain('Ctrl+Shift+Y');
+    expect($('shortcut').querySelector('kbd')?.textContent).toBe('Ctrl+Shift+Y');
   });
 
   it('says when there is none', async () => {
-    await open({ shortcut: '' });
+    const { chrome } = await open({ shortcut: '' });
+    chrome.tabs.create.mockRejectedValueOnce(new Error('Unavailable'));
+    $('shortcut').click();
+    await flush();
+    expect(chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://extensions/shortcuts' });
+    expect($('shortcut-msg').textContent).toContain('chrome://extensions/shortcuts');
     expect($('shortcut').textContent).toBe(t('popupShortcutNone'));
   });
 });

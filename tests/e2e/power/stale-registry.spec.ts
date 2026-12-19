@@ -1,5 +1,5 @@
 // "Work on all sites" (dist/e2e-power): a media response of the previous page that arrives after the
-// next page loaded is stored, but the next page is never offered it.
+// next page loaded cannot be verified in its original document and is discarded.
 import { expect, test } from '@playwright/test';
 import { startFixtureServer, type FixtureServer } from '../../fixtures/server.mjs';
 import { modeChip } from '../helpers/bar';
@@ -43,11 +43,9 @@ test('an MP4 the previous page fetched with keepalive, answered after the next p
   await expect(page.locator('video')).toHaveAttribute('data-blob-only', 'ready', { timeout: 30_000 });
   await expect.poll(() => registryOf(session!.worker, tabId, 0)).toEqual([]);
 
-  // Chrome reports the late response for the same tab and frame 0, after the load cleared them.
+  // Confirm that the old request received a response after navigation.
   proxy.hold(false);
-  await expect
-    .poll(async () => (await registryMirror(session!.worker)).find(([t]) => t === tabId)?.[1].find(([f]) => f === 0)?.[1])
-    .toEqual([expect.objectContaining({ url: late, documentId: expect.stringMatching(/^[0-9A-F]{32}$/) })]);
+  await expect.poll(() => proxy.requests.find((r) => r.path === '/media/faststart.mp4')?.status).toBe(200);
 
   // The page asks the worker for its sources (pc/registry-get with its own document): the old MP4 is not one.
   expect(await activate({ worker: session.worker }, page)).toEqual({ ok: true });
@@ -56,5 +54,6 @@ test('an MP4 the previous page fetched with keepalive, answered after the next p
   await saveButton(page).click();
   await expect(bar(page)).toHaveAttribute('data-kind', 'recording', { timeout: 30_000 });
   await expect(modeChip(page).locator('.chip')).toHaveAttribute('data-mode', 'record');
+  expect(JSON.stringify(await registryMirror(session.worker))).not.toContain(late);
   expect(proxy.requests.filter((r) => r.path === '/media/faststart.mp4')).toHaveLength(1);
 });

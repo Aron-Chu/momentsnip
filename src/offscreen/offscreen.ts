@@ -20,7 +20,9 @@ const send = (msg: FromOffscreen): void => {
   chrome.runtime.sendMessage(msg).catch(() => {}); // the worker may be restarting; nothing to do
 };
 
-const omitCredentials: typeof fetch = (input, init) => fetch(input, { ...init, credentials: 'omit' });
+// A final URL check is too late, and manual redirects hide Location from the browser script.
+const offscreenFetch: typeof fetch = (input, init) =>
+  fetch(input, { ...init, credentials: 'omit', redirect: 'error' });
 
 async function run(id: string, req: EngineRequest, allowFullDownload: boolean, allowLocal: boolean): Promise<void> {
   jobs.get(id)?.abort();
@@ -31,7 +33,7 @@ async function run(id: string, req: EngineRequest, allowFullDownload: boolean, a
     if (!engine) throw new ClipError('unknown', 'the engine did not load');
     const result = await engine.clip(req, {
       signal: ctrl.signal,
-      fetchFn: omitCredentials,
+      fetchFn: offscreenFetch,
       allowFullDownload,
       // This context reads what the page could not; local addresses only when the page itself is local.
       refuseLocal: !allowLocal,

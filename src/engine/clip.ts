@@ -40,8 +40,8 @@ export interface ClipSectionOptions extends ExtEngineRunOptions {
 
 /** Output, and bytes fetched, larger than this are refused. */
 const MAX_OUTPUT_BYTES = 1.5 * 1024 ** 3;
-/** The output goes to Blob storage in parts of this size, so the engine never holds the whole clip. */
-const OUTPUT_CHUNK_BYTES = 8 * 1024 * 1024;
+/** Bound each write to the browser-managed output stream. */
+const OUTPUT_CHUNK_BYTES = 1024 * 1024;
 /** HTTP answers that retrying the same URL cannot fix. */
 const REFUSED_STATUS = new Set([401, 403, 404, 410]);
 /** Tries of one read, the first included, before the engine gives up on it. */
@@ -109,9 +109,17 @@ export async function clipSection(req: EngineRequest, opts: ClipSectionOptions =
   const isHls = req.kind === 'hls';
   const allowFullDownload = opts.allowFullDownload === true;
 
+  // A speculative read can fail while the requested bytes are already in cache.
+  // Mediabunny has no awaiting caller then. Report that failure through this save.
+  let readAheadError: ClipError | undefined;
   const source = new UrlSource(req.url, {
+    handleUnhandledError(error) {
+      readAheadError ??= toClipError(error, state, signal);
+    },
     fetchFn: wrapFetch(opts.fetchFn ?? globalThis.fetch.bind(globalThis), state, fail, {
+      cutEnd: isHls && !req.anchor ? req.end : undefined,
       allowFullDownload,
+      signal,
       refuseLocal: opts.refuseLocal === true,
     }),
     // TRIES in all, then give up (the default policy retries forever outside a window).
@@ -120,9 +128,8 @@ export async function clipSection(req: EngineRequest, opts: ClipSectionOptions =
     // A server without Range support sends the whole file once, as a stream. A moov-at-end file is
     // read at its tail first and then back near the start, so nothing may be evicted. The fetch
     // wrapper bounds the size by `limit`.
-    // Ranged reads pass through once and are fetched on demand (readOnDemand), so 32 MiB is far
-    // above the working set; Mediabunny's default keeps 64 MiB.
-    maxCacheSize: allowFullDownload ? Infinity : 32 * 1024 * 1024,
+    // Ranged reads can re-fetch evicted data. Keep the active window small during long saves.
+    maxCacheSize: allowFullDownload ? Infinity : 2 * 1024 * 1024,
   });
   // HLS keeps Mediabunny's read-ahead: Mediabunny creates its segment sources. Their requests are still
   // capped to the same blocks (capRange).
@@ -133,6 +140,7 @@ export async function clipSection(req: EngineRequest, opts: ClipSectionOptions =
     formatOptions: { hls: { offsetTimestampsByDateTime: false } },
   });
   let conversion: Conversion | null = null;
+  let sink: BlobSink | undefined;
   const onAbort = (): void => {
     if (conversion) void conversion.cancel();
     else input.dispose();
@@ -186,11 +194,11 @@ export async function clipSection(req: EngineRequest, opts: ClipSectionOptions =
     const estimate = await estimateOutputBytes(input, video, end - start, isHls);
     if (estimate !== null && estimate > limit) throw new ClipError('too-large');
 
-    // A plain MP4 (index at the end) streamed into Blob parts: memory stays near one part, not the clip.
-    const sink = new BlobSink(limit, () => fail('too-large', 'the clip is larger than the limit'));
+    // Write media sequentially, then let the muxer patch the header and append the index.
+    sink = new BlobSink(limit, () => fail('too-large', 'the clip is larger than the limit'));
     const output = new Output({
       format: new Mp4OutputFormat({ fastStart: false }),
-      target: new StreamTarget(sink.writable(), { chunked: true, chunkSize: OUTPUT_CHUNK_BYTES }),
+      target: new StreamTarget(sink.writable()),
     });
     conversion = await Conversion.init({
       input,
@@ -226,6 +234,7 @@ export async function clipSection(req: EngineRequest, opts: ClipSectionOptions =
       height: video ? await video.getDisplayHeight() : null,
     };
     await conversion.execute();
+    if (readAheadError) throw readAheadError;
     // Mediabunny's packet reader reads up to about a second of media (at least 8 packets a track) past
     // the cut, the copy reads six frames past it, and HLS segments are read ahead. Closing the source now
     // stops a request still in flight before the work below.
@@ -233,6 +242,7 @@ export async function clipSection(req: EngineRequest, opts: ClipSectionOptions =
 
     if (sink.size === 0) throw new ClipError('unknown', 'empty output');
     await endTracksAt(sink, end - start);
+    if (readAheadError) throw readAheadError;
     // The copy is over, so the abort listener has nothing left to cancel.
     if (signal?.aborted) throw new ClipError('cancelled');
     onProgress?.(1);
@@ -240,6 +250,8 @@ export async function clipSection(req: EngineRequest, opts: ClipSectionOptions =
   } catch (e) {
     throw toClipError(e, state, signal);
   } finally {
+    // Conversion can fail before Mediabunny closes its destination.
+    sink?.abort();
     signal?.removeEventListener('abort', onAbort);
     input.dispose();
   }
@@ -284,13 +296,15 @@ function httpError(status: number): ClipError {
 }
 
 /**
- * Collects the muxer's writes as Blob parts and counts the bytes as they come. A write at an
+ * Streams the sequential payload into a browser-managed Blob. A write at an
  * earlier position (the mdat size, patched at finalize) is spliced in by slicing the Blob,
  * which does not copy the bytes.
  */
 export class BlobSink {
   size = 0;
   private parts: Blob[] = [];
+  private stopped = false;
+  private stream?: { writer: WritableStreamDefaultWriter<Uint8Array>; result: Promise<Blob> };
 
   constructor(
     readonly limit: number,
@@ -313,7 +327,59 @@ export class BlobSink {
   }
 
   writable(): WritableStream<StreamTargetChunk> {
-    return new WritableStream<StreamTargetChunk>({ write: (chunk) => this.write(chunk.data, chunk.position) });
+    // One native Blob consumer lets Chrome choose its backing store. Building
+    // hundreds of individual Blobs keeps the whole payload resident instead.
+    const pipe = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = pipe.writable.getWriter();
+    const result = new Response(pipe.readable).blob();
+    // Storage can fail before the first pull. Unblock the producer as well
+    // as propagating the original failure when we finish the stream.
+    void result.catch((error) => writer.abort(error)).catch(() => {});
+    this.stream = { writer, result };
+    return new WritableStream<StreamTargetChunk>({
+      write: async ({ data, position }) => {
+        try {
+          if (position + data.byteLength > this.limit) throw this.tooLarge();
+          if (position > this.size) throw new Error('output write past the end');
+          if (position < this.size) await this.finish();
+          for (let offset = 0; offset < data.length; offset += OUTPUT_CHUNK_BYTES) {
+            await this.writeChunk(data.subarray(offset, offset + OUTPUT_CHUNK_BYTES), position + offset);
+          }
+        } catch (error) {
+          this.abort();
+          throw error;
+        }
+      },
+      close: () => this.finish(),
+      abort: () => this.abort(),
+    });
+  }
+
+  /** StreamTarget supplies owned buffers. Await each write for native backpressure. */
+  async writeChunk(data: Uint8Array, position: number): Promise<void> {
+    if (this.stopped) throw new ClipError('cancelled');
+    if (!this.stream) return this.write(data, position);
+    await this.stream.writer.write(data);
+    this.size += data.byteLength;
+  }
+
+  /** A seek ends the sequential pass. Further writes splice the finished Blob. */
+  private async finish(): Promise<void> {
+    const output = this.stream;
+    if (!output) return;
+    await output.writer.close();
+    const blob = await output.result;
+    if (this.stopped) throw new ClipError('cancelled');
+    if (blob.size !== this.size) throw new Error('incomplete output stream');
+    this.parts.push(blob);
+    this.stream = undefined;
+  }
+
+  abort(): void {
+    this.stopped = true;
+    if (!this.stream) return;
+    void this.stream.writer.abort().catch(() => {});
+    this.stream = undefined;
   }
 
   blob(type: string): Blob {
@@ -375,7 +441,11 @@ export function hasProtectedKey(playlist: string): boolean {
  * Notes in `out` which segments (and init segments) a media playlist lists as whole files and which
  * as a byte range of a larger file. A byte range wins when one URL is listed both ways.
  */
-export function noteSegments(playlist: string, base: string, out: Map<string, boolean>): void {
+export function noteSegments(playlist: string, base: string, out: Map<string, boolean>, cutEnd = Infinity): string | undefined {
+  // A scheduling hint only. The demuxer still decides which segments to request.
+  let time = 0;
+  let duration = 0;
+  let next: string | undefined;
   let segment = false;
   let ranged = false;
   const note = (uri: string, whole: boolean): void => {
@@ -384,18 +454,25 @@ export function noteSegments(playlist: string, base: string, out: Map<string, bo
   };
   for (const raw of playlist.split(/\r?\n/)) {
     const line = raw.trim();
-    if (line.startsWith('#EXTINF:')) segment = true;
-    else if (line.startsWith('#EXT-X-BYTERANGE:')) ranged = true;
+    if (line.startsWith('#EXTINF:')) {
+      segment = true;
+      duration = Number.parseFloat(line.slice(8));
+    } else if (line.startsWith('#EXT-X-BYTERANGE:')) ranged = true;
     else if (line.startsWith('#EXT-X-MAP:')) {
       const attrs = parseAttributes(line.slice(11));
       const uri = attrs.get('URI');
       if (uri) note(uri, !attrs.has('BYTERANGE'));
     } else if (line && !line.startsWith('#')) {
       // A URI line: a segment after #EXTINF; in a master playlist, a variant, which is not noted.
-      if (segment) note(line, !ranged);
+      if (segment) {
+        note(line, !ranged);
+        if (!ranged && !next && time >= cutEnd) next = absoluteUrl(line, base);
+        time += duration;
+      }
       segment = ranged = false;
     }
   }
+  return next && playlist.includes('#EXT-X-ENDLIST') && out.get(next) ? next : undefined;
 }
 
 /** anchorTime: that read does not list the anchor segment, so its start could only be estimated. */
@@ -463,19 +540,24 @@ function isCrossOrigin(url: string): boolean {
 
 async function reachable(inner: typeof fetch, url: string, signal: AbortSignal | null | undefined): Promise<boolean> {
   try {
-    await inner(url, signal ? { method: 'HEAD', mode: 'no-cors', signal } : { method: 'HEAD', mode: 'no-cors' });
+    // A diagnostic request must not block the actual retry on an unreachable origin.
+    const deadline = AbortSignal.timeout(2500);
+    await inner(url, { method: 'HEAD', mode: 'no-cors', signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
     return true;
   } catch {
     return false;
   }
 }
 
+const NETWORK_IDLE_MS = 15_000;
+
 function wrapFetch(
   inner: typeof fetch,
   state: RunState,
   fail: (code: ClipErrorCode, message: string) => ClipError,
-  opts: { allowFullDownload: boolean; refuseLocal: boolean },
+  opts: { allowFullDownload: boolean; refuseLocal: boolean; cutEnd?: number; signal?: AbortSignal | undefined },
 ): typeof fetch {
+  const speculative = new Set<string>();
   /** Refuses a request or redirect target on a blocked host (R8) or, when asked, on a local address. */
   const check = (target: string): void => {
     if (isBlockedUrl(target)) throw fail('blocked', 'the media is on a blocked host');
@@ -485,12 +567,40 @@ function wrapFetch(
     if (state.code) throw new ClipError(state.code, state.message);
     const url = requestUrl(input);
     check(url);
+    // Stop an in-flight read immediately, even before the demuxer has
+    // finished opening the input. Keep its own per-read cancellation too.
+    if (opts.signal) {
+      opts.signal.throwIfAborted();
+      const read = init?.signal ?? (input instanceof Request ? input.signal : null);
+      init = { ...init, signal: read ? AbortSignal.any([opts.signal, read]) : opts.signal };
+    }
     const asked = init;
     init = capRange(url, init);
     const capped = init !== asked;
     let res: Response;
     try {
-      res = await inner(input, init);
+      // Let the copy finish and dispose a queued read before sending a speculative
+      // request. If reordered frames require the segment, fetch it as usual.
+      if (speculative.delete(url) && init?.signal) {
+        await globalThis.scheduler?.yield?.();
+        init.signal.throwIfAborted();
+      }
+      // A connection that disappears before returning headers can leave
+      // Chromium waiting indefinitely. Body reads get separate idle deadlines below.
+      const deadline = new AbortController();
+      const upstream = init?.signal ?? (input instanceof Request ? input.signal : null);
+      const signal = upstream ? AbortSignal.any([upstream, deadline.signal]) : deadline.signal;
+      const timer = setTimeout(() => deadline.abort(), NETWORK_IDLE_MS);
+      try {
+        res = await inner(input, { ...init, signal });
+      } catch (error) {
+        if (deadline.signal.aborted && !upstream?.aborted) {
+          throw fail('network', 'the media server did not respond');
+        }
+        throw error;
+      } finally {
+        clearTimeout(timer);
+      }
     } catch (e) {
       if (init?.signal?.aborted) throw e;
       state.fetchFailed = true;
@@ -504,7 +614,8 @@ function wrapFetch(
       if (
         e instanceof TypeError &&
         isCrossOrigin(url) &&
-        (!state.readOrigins.has(originOf(url)) || (failures >= TRIES && !state.readUrls.has(url))) &&
+        // Probe once per URL. After a failed probe, spend the remaining attempts on real reads.
+        (state.readOrigins.has(originOf(url)) ? failures === TRIES && !state.readUrls.has(url) : failures === 1) &&
         (await reachable(inner, url, init?.signal))
       ) {
         throw fail('cors', 'the page may not read this media');
@@ -559,14 +670,16 @@ function wrapFetch(
       }
     }
 
+    const stalled = () => fail('network', 'the media server stopped sending data');
     if (isPlaylist(url, res) && res.ok) {
       // Counted as it arrives, so a playlist over the limit is refused before all of it is read.
-      const counted = res.body && countBytes(res.body, state, () => fail('too-large', 'fetched more than the limit'));
+      const counted = res.body && countBytes(res.body, state, stalled, () => fail('too-large', 'fetched more than the limit'));
       const text = await new Response(counted).text();
       if (hasProtectedKey(text)) throw fail('drm', 'protected HLS key method');
       // Mediabunny resolves the playlist's URIs against the URL after redirects.
       const base = res.redirected && res.url ? res.url : url;
-      noteSegments(text, base, state.segments);
+      const next = noteSegments(text, base, state.segments, opts.cutEnd);
+      if (next) speculative.add(next);
       const key = absoluteUrl(url);
       if (!state.playlists.has(key)) state.playlists.set(key, { text, base });
       return rebuild(res, text);
@@ -576,7 +689,7 @@ function wrapFetch(
     // Without a length the size stays unknown and Mediabunny keeps reading until the server says 416.
     const hideLength = capped && res.status === 206 && !/\/\d+/.test(res.headers.get('content-range') ?? '');
     const overMessage = wholeFile && opts.allowFullDownload ? ENGINE_MSG.wholeFileTooLarge : 'fetched more than the limit';
-    const body = res.body ? countBytes(res.body, state, () => fail('too-large', overMessage)) : null;
+    const body = res.body ? countBytes(res.body, state, stalled, () => fail('too-large', overMessage)) : null;
     return rebuild(res, body, hideLength);
   };
 }
@@ -643,14 +756,25 @@ function isPlaylist(url: string, res: Response): boolean {
 function countBytes(
   body: ReadableStream<Uint8Array>,
   state: RunState,
+  stalled: () => Error,
   tooLarge: () => Error,
 ): ReadableStream<Uint8Array> {
   const reader = body.getReader();
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
+      // Only charge time waiting for bytes, never time spent processing a chunk.
+      // Cancelling the fetch reader also settles its pending read.
+      let expired = false;
+      const timer = setTimeout(() => {
+        expired = true;
+        void reader.cancel().catch(() => {});
+      }, NETWORK_IDLE_MS);
       try {
-        const { done, value } = await reader.read();
-        if (done) return controller.close();
+        let chunk = await reader.read();
+        while (!chunk.done && !chunk.value.byteLength) chunk = await reader.read();
+        if (expired) return controller.error(stalled());
+        if (chunk.done) return controller.close();
+        const value = chunk.value;
         state.bytes += value.byteLength;
         if (state.bytes > state.limit) {
           void reader.cancel().catch(() => {});
@@ -659,6 +783,8 @@ function countBytes(
         controller.enqueue(value);
       } catch (e) {
         controller.error(e);
+      } finally {
+        clearTimeout(timer);
       }
     },
     cancel: (reason) => reader.cancel(reason),

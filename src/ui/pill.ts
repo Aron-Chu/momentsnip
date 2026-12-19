@@ -5,11 +5,11 @@
  */
 import { MARK } from './icons';
 
-/** Neutral glass shared by the bar, the pill and the picker hint (DESIGN §2). Blur only: a saturation boost pulls the video's colour in. */
+/** Warm ink glass shared by the pill and the picker hint (DESIGN §2). Blur only: a saturation boost pulls the video's colour in. */
 export const GLASS =
-  'background:rgb(14 14 16/.92);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid rgb(255 255 255/.1)';
+  'background:rgb(36 28 33/.92);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid rgb(255 255 255/.1)';
 /** The same ground, opaque, for prefers-reduced-transparency. */
-export const GLASS_SOLID = 'background:rgb(14 14 16);-webkit-backdrop-filter:none;backdrop-filter:none';
+export const GLASS_SOLID = 'background:rgb(36 28 33);-webkit-backdrop-filter:none;backdrop-filter:none';
 
 export interface Host {
   readonly el: HTMLElement;
@@ -137,15 +137,16 @@ export function mountHost(tag: string, css: string, html: string, box: Record<st
 }
 
 // The outline and the focus ring sit on the video itself: a light line with a dark keyline, so they show on any frame.
+// The pill is a small ticket: the orange mark, a dotted perforation, then the word.
 const CSS =
   ':host{all:initial}' +
   '.o{position:absolute;inset:0;box-sizing:border-box;border:1.5px solid rgb(0 0 0/.45);box-shadow:inset 0 0 0 1.5px rgb(255 255 255/.45);border-radius:6px;pointer-events:none;animation:f 180ms cubic-bezier(.2,0,0,1) both}' +
   '.p{all:initial;box-sizing:border-box;position:absolute;top:10px;left:10px;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px 0 8px;' +
-  `border-radius:8px;${GLASS};` +
-  'color:#fafafa;font:600 13px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;cursor:pointer;pointer-events:auto;' +
+  `border-radius:6px;${GLASS};` +
+  'color:#faf9f4;font:600 13px/1 system-ui,sans-serif;white-space:nowrap;cursor:pointer;pointer-events:auto;' +
   'box-shadow:0 8px 24px rgb(0 0 0/.45);animation:f 180ms cubic-bezier(.2,0,0,1) both;transition:background-color 140ms,border-color 140ms,scale 100ms}' +
-  '.p:hover{background:rgb(39 39 42/.94);border-color:rgb(255 255 255/.24)}.p:active{scale:.97}' +
-  '.p:focus-visible{outline:2px solid rgb(255 255 255/.9);outline-offset:2px;box-shadow:0 0 0 5px rgb(0 0 0/.55)}.mk{display:block}' +
+  '.p:hover{background:rgb(52 42 47/.94);border-color:rgb(255 255 255/.24)}.p:active{scale:.97}' +
+  '.p:focus-visible{outline:2px solid rgb(255 255 255/.9);outline-offset:2px;box-shadow:0 0 0 5px rgb(0 0 0/.55)}.mk{display:block;color:#ff895e;padding-right:6px;border-right:2px dotted #fff6}' +
   '@keyframes f{from{opacity:0}}' +
   '@media (pointer:coarse){.p{height:44px;padding:0 16px 0 12px}}' +
   `@media (prefers-reduced-transparency:reduce){.p{${GLASS_SOLID}}}` +

@@ -4,14 +4,12 @@
  * chrome.downloads saves it.
  */
 import {
-  ENGINE_MSG,
+  LOCAL_ADDRESS,
   EXT_CLIP_PORT,
-  LIMITS,
+  MAX_FAST_CLIP,
   MAX_URL,
-  isBlockedHost,
   isBlockedUrl,
   isHttpUrl,
-  isLocalHost,
   isLocalUrl,
   type ClipErrorCode,
   type EngineInfo,
@@ -50,6 +48,7 @@ interface Job {
   stopDownload?: boolean;
   /** Runs while the download is in flight. */
   heartbeat?: ReturnType<typeof setInterval>;
+  missed?: boolean;
 }
 
 /** Jobs the offscreen document knows about (running or downloading). */
@@ -57,16 +56,19 @@ const jobs = new Map<string, Job>();
 
 // --- validation ----------------------------------------------------------------
 
+function finite(value: unknown): value is number {
+  return Number.isFinite(value);
+}
+
 /** Returns a clean request or null. Input comes from a content script in an untrusted page. */
 export function validateEngineRequest(v: unknown): EngineRequest | null {
   if (!v || typeof v !== 'object') return null;
   const { url, kind, start, end, maxHeight, anchor } = v as Record<string, unknown>;
   if (!isHttpUrl(url)) return null;
   if (kind !== 'hls' && kind !== 'mp4') return null;
-  if (typeof start !== 'number' || typeof end !== 'number') return null;
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= end) return null;
+  if (!finite(start) || !finite(end) || start < 0 || start >= end) return null;
   // Same tolerance as the controller: round3 edges can subtract to 600.0000000000001.
-  if (end - start > LIMITS.maxFastClip + 0.001) return null;
+  if (end - start > MAX_FAST_CLIP + 0.001) return null;
   const req: EngineRequest = { url, kind, start, end };
   if (maxHeight !== undefined) {
     if (typeof maxHeight !== 'number' || !Number.isInteger(maxHeight) || maxHeight <= 0 || maxHeight > 10000) {
@@ -77,7 +79,7 @@ export function validateEngineRequest(v: unknown): EngineRequest | null {
   if (anchor !== undefined) {
     const { sequence, time } = (anchor ?? {}) as Record<string, unknown>;
     if (!Number.isSafeInteger(sequence) || (sequence as number) < 0) return null;
-    if (typeof time !== 'number' || !Number.isFinite(time) || time < 0) return null;
+    if (!finite(time) || time < 0) return null;
     req.anchor = { sequence: sequence as number, time };
   }
   return req;
@@ -96,14 +98,6 @@ export function sanitizeFilename(v: unknown): string {
   return (name || 'clip') + '.mp4';
 }
 
-function safeHost(url: string | undefined): string | null {
-  try {
-    return url ? new URL(url).hostname : null;
-  } catch {
-    return null;
-  }
-}
-
 // --- pending downloads (survives a worker restart) -----------------------------
 
 let pendingOp: Promise<unknown> = Promise.resolve();
@@ -117,9 +111,9 @@ function pending(change?: (p: Record<string, string>) => void): Promise<Record<s
       await chrome.storage.session.set({ [PENDING_KEY]: p });
     }
     return p;
-  });
-  pendingOp = op.catch(() => undefined);
-  return op.catch(() => null);
+  }).catch(() => null);
+  pendingOp = op;
+  return op;
 }
 
 // --- offscreen document --------------------------------------------------------
@@ -179,7 +173,7 @@ function post(job: Job, msg: ExtClipOut): void {
   }
 }
 
-function fail(job: Job, code: ClipErrorCode, message: string): void {
+function fail(job: Job, code: ClipErrorCode = 'unknown', message = t('noticeUnknown')): void {
   post(job, { type: 'error', code, message });
   finish(job);
 }
@@ -214,24 +208,26 @@ function cancel(job: Job, byUser: boolean): void {
 async function start(job: Job, rawReq: unknown, allowFullDownload: boolean): Promise<void> {
   const req = validateEngineRequest(rawReq);
   if (!req) return post(job, { type: 'error', code: 'unsupported', message: t('noticeUnknown') });
-  const pageHost = safeHost(job.port?.sender?.url);
-  if (isBlockedUrl(req.url) || (pageHost !== null && isBlockedHost(pageHost))) {
+  const page = job.port?.sender?.url ?? '';
+  if (isBlockedUrl(req.url) || isBlockedUrl(page)) {
     return post(job, { type: 'error', code: 'blocked', message: t('stopBlockedHost') });
   }
   // The extension may read what the page may not: no local targets unless the page itself is local.
-  const allowLocal = pageHost !== null && isLocalHost(pageHost);
+  const allowLocal = isLocalUrl(page);
   if (!allowLocal && isLocalUrl(req.url)) {
-    return post(job, { type: 'error', code: 'blocked', message: ENGINE_MSG.localAddress });
+    return post(job, { type: 'error', code: 'blocked', message: LOCAL_ADDRESS });
   }
-  if (!(await isAllSites()) || !chrome.downloads || !chrome.offscreen) {
-    return post(job, { type: 'error', code: 'unsupported', message: t('stopNeedsAllSites') });
-  }
-  if (job.cancelled) return;
+  // Revocation can arrive while the initial permission check is pending.
   jobs.set(job.id, job);
+  const granted = await isAllSites();
+  if (job.cancelled) return;
+  if (!granted || !chrome.downloads || !chrome.offscreen) {
+    return fail(job, 'unsupported', t('stopNeedsAllSites'));
+  }
   try {
     await ensureOffscreen();
   } catch {
-    return fail(job, 'unknown', t('noticeUnknown'));
+    return fail(job);
   }
   if (job.cancelled) return; // cancel() already cleaned up
   const msg: ToOffscreen = { target: 'offscreen', type: 'clip', id: job.id, req };
@@ -240,7 +236,7 @@ async function start(job: Job, rawReq: unknown, allowFullDownload: boolean): Pro
   // A clip the document never got (it closed or crashed meanwhile) is never answered: end the job.
   chrome.runtime.sendMessage(msg).catch(async () => {
     if (jobs.get(job.id) === job && !(await chrome.offscreen.hasDocument().catch(() => false))) {
-      fail(job, 'unknown', t('noticeUnknown'));
+      fail(job);
     }
   });
 }
@@ -257,52 +253,68 @@ function cancelDownload(id: number): void {
     .catch(() => undefined);
 }
 
-/**
- * An open port alone does not keep the worker running while Chrome saves a large file. The lookup
- * also settles a download whose end this worker missed (its first lookup in onDone failed).
- */
-function startHeartbeat(job: Job): void {
-  job.heartbeat = setInterval(() => {
-    void chrome.downloads.search({ id: job.downloadId ?? -1 }).then(([item]) => {
-      if (item?.state === 'complete' || item?.state === 'interrupted') return settle(job, item.state);
-    }, () => undefined);
-    post(job, { type: 'progress', fraction: 1 });
-  }, HEARTBEAT_MS);
+// Chrome can remove the downloads API during a save. Once tracking is lost,
+// a file may already be in Downloads. Never announce success or retry the save.
+function lost(job: Job): void {
+  job.cancelled = true;
+  if (!job.blobUrl) toOffscreen({ target: 'offscreen', type: 'cancel', id: job.id });
+  fail(job, 'interrupted', t('noticeSaveUnconfirmed'));
 }
 
 async function onDone(job: Job, blobUrl: string, info: EngineInfo): Promise<void> {
   job.blobUrl = blobUrl;
   job.info = info;
-  if (!chrome.downloads) return fail(job, 'unknown', t('noticeUnknown'));
-  listenToDownloads();
-  startHeartbeat(job);
   try {
+    listenToDownloads();
+    job.heartbeat = setInterval(() => {
+      post(job, { type: 'progress', fraction: 1 });
+      if (job.downloadId !== undefined) void settle(job);
+    }, HEARTBEAT_MS);
     job.downloadId = await chrome.downloads.download({ url: blobUrl, filename: job.filename, saveAs: false });
   } catch {
-    return fail(job, 'unknown', t('noticeUnknown'));
+    if (jobs.has(job.id)) fail(job);
+    return;
   }
+  if (!jobs.has(job.id)) return;
   const id = job.downloadId;
   await pending((p) => void (p[String(id)] = blobUrl));
-  // A small file may have finished before its id was known here.
-  const [item] = await chrome.downloads.search({ id }).catch(() => []);
-  if (item?.state === 'complete' || item?.state === 'interrupted') await settle(job, item.state);
-  // Cancelled while the download was being created: stop it now that it has an id.
-  else if (job.stopDownload) cancelDownload(id);
+  if (job.stopDownload) cancelDownload(id);
+  await settle(job);
 }
 
-/** The download ended: report the saved name, or that it was not saved. */
-async function settle(job: Job, state: 'complete' | 'interrupted'): Promise<void> {
+/** Completion events and polling share one lookup. Retry a transient miss once. */
+async function settle(job: Job, state?: 'complete' | 'interrupted', error?: string): Promise<void> {
   if (!jobs.has(job.id)) return;
-  if (state === 'complete') {
-    const [item] = await chrome.downloads.search({ id: job.downloadId! }).catch(() => []);
-    // 'uniquify' may have saved it as "name (1).mp4".
-    const filename = item?.filename.split(/[\\/]/).pop() || job.filename;
-    if (!jobs.has(job.id)) return;
-    post(job, { type: 'done', filename, info: job.info! });
-    finish(job);
-  } else {
-    fail(job, 'unknown', t('noticeSaveInterrupted'));
+  let item: chrome.downloads.DownloadItem | undefined;
+  try {
+    if (state !== 'interrupted') [item] = await chrome.downloads.search({ id: job.downloadId! });
+  } catch {
+    // Missing permission, or a temporary error. The event, if any, remains authoritative.
   }
+  if (!jobs.has(job.id)) return;
+  switch (state ?? item?.state) {
+    case 'complete':
+      post(job, { type: 'done', filename: item?.filename.split(/[\\/]/).pop() || job.filename, info: job.info! });
+      return finish(job);
+    case 'interrupted':
+      return fail(job, 'unknown', t((error ?? item?.error) === 'FILE_NO_SPACE' ? 'noticeNoSpace' : 'noticeSaveInterrupted'));
+    case 'in_progress':
+      job.missed = false;
+      return;
+    default:
+      if (job.missed) lost(job);
+      job.missed = true;
+  }
+}
+
+/** The offscreen document owns the Blob URLs, including those a worker restart forgot. */
+async function onRemoved(): Promise<void> {
+  if (await isAllSites()) return;
+  for (const job of jobs.values()) lost(job);
+  await pending((p) => {
+    for (const id in p) delete p[id];
+  });
+  await closeOffscreenIfIdle();
 }
 
 function onDownloadChanged(delta: chrome.downloads.DownloadDelta): void {
@@ -310,7 +322,7 @@ function onDownloadChanged(delta: chrome.downloads.DownloadDelta): void {
   if (state !== 'complete' && state !== 'interrupted') return;
   const job = [...jobs.values()].find((j) => j.downloadId === delta.id);
   if (job) {
-    void settle(job, state);
+    void settle(job, state, delta.error?.current);
     return;
   }
   // A download this worker no longer knows (it was restarted): free the blob and maybe the document.
@@ -346,13 +358,13 @@ function onOffscreenMessage(msg: unknown, sender: chrome.runtime.MessageSender):
     return;
   }
   if (m.type === 'progress') {
-    if (typeof m.fraction === 'number' && Number.isFinite(m.fraction)) {
+    if (finite(m.fraction)) {
       post(job, { type: 'progress', fraction: Math.min(1, Math.max(0, m.fraction)) });
     }
   } else if (m.type === 'done') {
     if (job.blobUrl) return;
     if (isOwnBlobUrl(m.blobUrl)) void onDone(job, m.blobUrl, m.info);
-    else fail(job, 'unknown', t('noticeUnknown'));
+    else fail(job);
   } else if (m.type === 'error') {
     fail(job, m.code, typeof m.message === 'string' ? m.message.slice(0, 500) : t('noticeUnknown'));
   }
@@ -386,6 +398,7 @@ function onConnect(port: chrome.runtime.Port): void {
 
 /** Call synchronously at the worker's top level. */
 export function registerExtClip(): void {
+  chrome.permissions.onRemoved.addListener(onRemoved);
   chrome.runtime.onConnect.addListener(onConnect);
   chrome.runtime.onMessage.addListener(onOffscreenMessage);
   // At top level, so a worker restarted during a long download still hears that it ended.

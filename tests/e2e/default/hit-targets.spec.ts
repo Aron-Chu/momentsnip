@@ -344,6 +344,9 @@ for (const [name, screen] of [
       return Math.round((r.end - r.start) * 1000) / 1000;
     }).toBe(1);
     const before = await selectedRange(page);
+    // Home updates the accessible values synchronously but the timeline positions both
+    // pills on its next frame. Sample only after that paint, so we cannot mix two ranges.
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     const got = await expectOnTop(page, 'close endpoints', touch);
     console.log(`[hit close ${name}] range ${before.start}-${before.end}, pill centres ${got.in.x.toFixed(1)} and ${got.out.x.toFixed(1)}`);
     // The pills keep their distance, so the centres the user sees are apart.

@@ -4,8 +4,8 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STORE_BLOCKED_HOSTS } from './build-config.mjs';
-import { validateBundles } from './package-rules.mjs';
+import { HANDOFF_MESSAGES, STORE_BLOCKED_HOSTS, handoffFor } from './build-config.mjs';
+import { noticeProblems, storeTextProblems, validateBundles } from './package-rules.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const opt = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=').slice(1).join('=');
@@ -56,6 +56,9 @@ if (!existsSync(join(dist, 'manifest.json'))) {
 }
 const files = await walk(dist);
 const manifest = JSON.parse(await readFile(join(dist, 'manifest.json'), 'utf8'));
+// Only the store build is named without its target.
+const store = !/\(/.test(String(manifest.name));
+let catalog = null;
 
 // Manifest shape and permissions
 if (manifest.manifest_version !== 3) fail('manifest_version must be 3');
@@ -66,7 +69,11 @@ for (const [key, allowed] of Object.entries(ALLOWED)) {
 for (const key of FORBIDDEN_KEYS) if (key in manifest) fail(`manifest must not declare "${key}"`);
 
 // Files the manifest points at
-const referenced = [manifest.background?.service_worker, manifest.action?.default_popup].filter(Boolean);
+if (!manifest.action || 'default_popup' in manifest.action) fail('toolbar action must route directly to the worker');
+if (manifest.options_ui?.page !== 'popup/popup.html' || manifest.options_ui.open_in_tab !== true) {
+  fail('settings must open in a separate extension tab');
+}
+const referenced = [manifest.background?.service_worker, manifest.options_ui?.page].filter(Boolean);
 for (const f of referenced) if (!existsSync(join(dist, f))) fail(`manifest references missing file ${f}`);
 
 // Icons: exact pixel sizes
@@ -93,7 +100,6 @@ const used = collectMsgKeys(manifest);
 if (!existsSync(catalogPath)) {
   fail(`_locales/${locale}/messages.json is missing (owned by the shared-helpers engineer); cannot check ${used.size} __MSG_ key(s)`);
 } else {
-  let catalog = null;
   try {
     catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
   } catch (e) {
@@ -120,9 +126,25 @@ const bundles = {};
 for (const file of files.filter((f) => /\.(m?js|html)$/.test(f))) bundles[rel(file)] = await readFile(file, 'utf8');
 const scan = validateBundles(bundles, {
   e2e: /^Momentsnip \(e2e/.test(String(manifest.name)),
-  storeHosts: /\(/.test(String(manifest.name)) ? null : STORE_BLOCKED_HOSTS,
+  storeHosts: store ? STORE_BLOCKED_HOSTS : null,
+  dropped: handoffFor(target) ? [] : HANDOFF_MESSAGES,
 });
 problems.push(...scan.problems);
+if (store) {
+  const pages = Object.fromEntries(Object.entries(bundles).filter(([name]) => name.endsWith('.html')));
+  problems.push(...storeTextProblems(catalog ?? {}, pages));
+}
+// Include the repository's own license and attribution in the standalone archive.
+for (const name of ['LICENSE', 'NOTICE']) {
+  const source = await readFile(join(root, name));
+  const copy = join(dist, name);
+  if (!existsSync(copy)) fail(name + ' is missing');
+  else if (!source.equals(await readFile(copy))) fail(name + ' differs from the repository copy');
+}
+// The notice names the bundles that really carry the bundled library.
+const noticeFile = join(dist, 'THIRD-PARTY-NOTICES.txt');
+if (!existsSync(noticeFile)) fail('THIRD-PARTY-NOTICES.txt is missing');
+else problems.push(...noticeProblems(await readFile(noticeFile, 'utf8'), bundles));
 notes.push(...scan.notes);
 
 console.log(`validate-package: ${dist} (${files.length} files)`);
