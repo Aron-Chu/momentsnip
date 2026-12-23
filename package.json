@@ -22,7 +22,7 @@
     "check:full": "npm run check && npm run e2e"
   },
   "dependencies": {
-    "mediabunny": "1.66.4"
+    "mediabunny": "1.66.8"
   },
   "devDependencies": {
     "@playwright/test": "1.62.0",
