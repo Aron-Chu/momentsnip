@@ -29,7 +29,7 @@
     "@types/chrome": "0.0.287",
     "@types/node": "^24.19.4",
     "esbuild": "0.28.1",
-    "jsdom": "^26.0.0",
+    "jsdom": "^27.4.0",
     "terser": "5.51.4",
     "typescript": "6.0.3",
     "vitest": "4.1.12"
