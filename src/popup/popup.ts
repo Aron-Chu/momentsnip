@@ -4,7 +4,6 @@ import { SITE_LINKS } from '../shared/site';
 import { handoffEditorUrl, readSettings } from '../shared/settings';
 import { t } from '../shared/i18n';
 
-const COMMAND = 'clip-video';
 const SAVED_MS = 2500;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -37,47 +36,66 @@ function setText(id: string, text: string): void {
 }
 
 function setMsg(id: string, text: string, tone: 'ok' | 'bad' | '' = ''): void {
-  const el = $(id);
+  setText(id, text);
+  $(id).dataset.tone = tone;
+}
+
+function make(tag: string, text: string): HTMLElement {
+  const el = document.createElement(tag);
   el.textContent = text;
-  if (tone) el.dataset.tone = tone;
-  else delete el.dataset.tone;
+  return el;
 }
 
 // --- "Work on all sites" --------------------------------------------------------
 
-/** The switch, its help (what it adds, or the access it holds and how to remove it) and the toolbar instructions. */
+/** The switch, what it gives, the access behind it, and the controls that only matter with it. */
 function reflectSwitch(on: boolean): void {
-  $('all').setAttribute('aria-checked', String(on));
-  setText('access-label', t(on ? 'popupAccessOn' : 'popupAccessOff'));
+  const sw = $('all');
+  // What the last click said no longer holds once the grant itself has changed.
+  if (sw.ariaChecked !== String(on)) {
+    setMsg('all-msg', '');
+    // In plain view until it is agreed to; one press away after that (R5).
+    $<HTMLDetailsElement>('details').open = !on;
+  }
+  sw.ariaChecked = String(on);
+  $('passive').hidden = !on;
   setText('all-summary', t(on ? 'popupGrantOn' : 'popupGrantOff'));
   setText('all-hint', t(on ? 'popupAllSitesOn' : 'popupAllSitesAdds'));
-  setText('status', t(on ? 'popupStatusAllSites' : 'popupStatusOnClick'));
 }
 
-function wireSwitch(): void {
-  const sw = $<HTMLButtonElement>('all');
-  let busy = false;
-  sw.addEventListener('click', () => {
-    if (busy) return;
-    busy = true;
-    sw.setAttribute('aria-busy', 'true');
-    const turnOn = sw.getAttribute('aria-checked') !== 'true';
-    setMsg('all-msg', '');
+/** This tab stays open while the grant or the shortcut changes elsewhere in Chrome. */
+async function refresh(): Promise<void> {
+  try {
+    const on = await chrome.permissions.contains(POWER);
+    if (!$('all').ariaBusy) reflectSwitch(on);
+    const all = await chrome.commands.getAll();
+    const show = (id: string, text: string, command: string): void =>
+      $(id).replaceChildren(text, make('kbd', all.find((c) => c.name === command)?.shortcut || t('popupShortcutNone')));
+    show('shortcut', t('popupShortcut', ''), 'clip-video');
+  } catch {
+    // Keep what is shown.
+  }
+}
+
+async function toggleSwitch(): Promise<void> {
+  const sw = $('all');
+  if (sw.ariaBusy) return;
+  sw.ariaBusy = 'true';
+  setMsg('all-msg', '');
+  const turnOn = sw.ariaChecked !== 'true';
+  let done = false;
+  try {
     // Called synchronously inside the click: Chrome only shows the prompt during a user gesture.
-    const change = turnOn ? chrome.permissions.request(POWER) : chrome.permissions.remove(POWER);
-    void change
-      .catch(() => false)
-      .then(async (done) => {
-        const r = await send<'pc/power-changed'>({ type: 'pc/power-changed' });
-        // The worker's answer is the truth; without it, assume only what Chrome confirmed.
-        reflectSwitch(r ? r.allSites : turnOn === done);
-        if (!done) setMsg('all-msg', t(turnOn ? 'popupAllSitesDenied' : 'popupAllSitesOff'), 'bad');
-      })
-      .finally(() => {
-        sw.removeAttribute('aria-busy');
-        busy = false;
-      });
-  });
+    done = await (turnOn ? chrome.permissions.request(POWER) : chrome.permissions.remove(POWER));
+  } catch {
+    // Chrome refused outright.
+  }
+  // The worker has caught up once it answers.
+  await send({ type: 'pc/power-changed' });
+  sw.ariaBusy = null;
+  await refresh();
+  // Refusing the prompt is a choice, not an error.
+  if (!done) setMsg('all-msg', t(turnOn ? 'popupAllSitesDenied' : 'popupAllSitesOff'), turnOn ? '' : 'bad');
 }
 
 // --- Tiltup (the editor address), only in builds with the hand-off ----------------
@@ -166,91 +184,174 @@ function wireUrl(initial: string): void {
   show();
 }
 
-// --- shortcut ---------------------------------------------------------------------
+// --- Chrome's own pages ------------------------------------------------------------
 
-async function showShortcut(): Promise<void> {
-  let keys = '';
-  try {
-    keys = (await chrome.commands.getAll()).find((c) => c.name === COMMAND)?.shortcut ?? '';
-  } catch {
-    // Reported as "no shortcut".
-  }
-  const button = $('shortcut');
-  if (keys) {
-    const cap = document.createElement('kbd');
-    cap.textContent = keys;
-    button.replaceChildren(t('popupShortcut', keys).replace(keys, ''), cap);
-  } else button.textContent = t('popupShortcutNone');
-  button.onclick = async () => {
+/** A button that opens one of Chrome's pages, or names its address when Chrome will not. */
+function opens(id: string, url: string, help: string): void {
+  $(id).onclick = async () => {
     try {
-      await chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+      await chrome.tabs.create({ url });
     } catch {
-      setText('shortcut-msg', t('popupShortcutHelp'));
+      setMsg('tools-msg', t(help));
     }
   };
 }
 
-// --- links to the website ----------------------------------------------------------
+// --- how clipping looks and where it shows up (barView) ------------------------------
 
-/** Help, Privacy and Report a problem. Each opens in a new tab (target in popup.html), which needs no permission. */
-function showLinks(): void {
-  for (const [id, key] of [['help', 'popupLinkHelp'], ['privacy', 'popupLinkPrivacy'], ['report', 'popupLinkReport']] as const) {
-    const a = $<HTMLAnchorElement>(`go-${id}`);
-    a.href = SITE_LINKS[id];
-    a.textContent = t(key);
+type View = { skip?: string[]; width?: number; detail?: boolean; hover?: boolean; quiet?: boolean; right?: boolean; mascot?: boolean; follow?: boolean };
+/** The longest list kept, counted with one separator between entries. */
+const MAX_SITES = 512;
+/** Names of 1 to 63 letters, digits and inner dashes, with single dots between them. */
+const HOST = /^((?!-)[a-z0-9-]{1,63}(?<!-)(\.(?=.)|$))+$/;
+
+/** Says how a change went, next to its control. "Saved" goes away again. */
+function say(control: HTMLElement, key: string, site = ''): void {
+  const note = make('span', t(key, site));
+  (control.id === 'except' ? $('siteMsg') : control.previousElementSibling!).replaceChildren(note);
+  note.dataset.tone = key === 'viewSaved' ? 'ok' : 'bad';
+  if (key === 'viewSaved') setTimeout(() => note.remove(), SAVED_MS);
+}
+
+function wireView(): void {
+  const width = $<HTMLSelectElement>('width');
+  const side = $<HTMLSelectElement>('side');
+  const detail = $<HTMLInputElement>('detail');
+  const hover = $<HTMLInputElement>('hover');
+  const quiet = $<HTMLInputElement>('quiet');
+  const mascot = $<HTMLInputElement>('mascot');
+  const except = $<HTMLInputElement>('except');
+  /** What the controls show, and what storage last reported. They differ only while a save runs. */
+  let shown: View = {};
+  let stored: View | undefined;
+  let saving = 0;
+
+  function show(view: View): void {
+    const skip = Array.isArray(view.skip) ? view.skip : [];
+    // Only a new list is drawn, so the focus stays on a button that is still there.
+    if (String(skip) !== String(shown.skip)) {
+      $('sites').replaceChildren(
+        ...skip.map((site) => {
+          const item = make('li', site);
+          const remove = make('button', '\u00d7');
+          remove.ariaLabel = t('siteRemove', site);
+          remove.onclick = () => {
+            void save(except, shown.skip!.filter((s) => s !== site));
+            except.focus();
+          };
+          item.append(remove);
+          return item;
+        }),
+      );
+    }
+    shown = { ...view, skip };
+    width.value = `${view.width}`;
+    width.value ||= '0'; // a width that is not offered
+    detail.checked = !!view.detail;
+    quiet.checked = !!view.quiet;
+    mascot.checked = !!view.mascot;
+    side.value = view.right ? 'right' : 'left';
+    // Quiet mode remembers the hover choice, so turning it off cannot bring back a hidden button.
+    // It has no mascot either, and remembers that choice too.
+    hover.disabled = mascot.disabled = quiet.checked;
+    hover.checked = !quiet.checked && view.hover !== false;
+    side.disabled = !hover.checked;
+    setText('hoverHint', t(quiet.checked ? 'quietOn' : hover.checked ? 'hoverActive' : 'hoverHint'));
   }
+
+  /** Storage has the last word, for a change made here or in another tab. */
+  async function load(): Promise<void> {
+    try {
+      stored = ((await chrome.storage.local.get('barView')).barView ?? {}) as View;
+    } catch {
+      // Keep what was read before.
+    }
+    for (const part of document.querySelectorAll<HTMLElement>('.view')) part.hidden = !stored;
+    setMsg('viewMsg', stored ? '' : t('viewLoad'), 'bad');
+    if (stored && !saving) show(stored);
+  }
+
+  // A preference change never requests more site access.
+  async function save(control: HTMLElement, skip = shown.skip!): Promise<boolean> {
+    const view: View = { width: +width.value, detail: detail.checked };
+    if (control === hover ? !hover.checked : shown.hover === false) view.hover = false;
+    if (skip.length) view.skip = skip;
+    if (quiet.checked) view.quiet = true;
+    if (side.value === 'right') view.right = true;
+    if (mascot.checked) view.mascot = true;
+    if (shown.follow === false) view.follow = false;
+    show(view);
+    saving++;
+    let ok = true;
+    await chrome.storage.local.set({ barView: view }).catch(() => (ok = false));
+    saving--;
+    await load();
+    say(control, ok ? 'viewSaved' : 'viewError');
+    return ok;
+  }
+
+  for (const control of [width, side, detail, hover, quiet, mascot]) control.onchange = () => void save(control);
+
+  /** Adds what the field holds: domains, or addresses pasted whole. What is not added stays, to be corrected. */
+  async function add(): Promise<void> {
+    const text = except.value.trim();
+    const sites = new Set(shown.skip);
+    let wrong = text;
+    // Paths go before the split: one can hold a comma.
+    for (const raw of text.replace(/https?:\/\/(?=\S)/gi, ' ').replace(/[/?#]\S*/g, ' ').match(/[^,\s]+/g) ?? []) {
+      let host = '';
+      try {
+        // Lower case, no port, and an international name the way location.hostname has it.
+        if (!/@|:$/.test(raw)) host = new URL('https://' + raw).hostname.replace(/^www\.(?=.+\.)/, '');
+      } catch {
+        // Not an address.
+      }
+      // One word is a mistyped name, unless it came as a whole address (http://intranet/page).
+      wrong = host.length < 254 && HOST.test(host) && (/\.|^localhost/i.test(raw) || text.includes('//' + raw)) ? '' : raw;
+      if (wrong) break;
+      sites.add(host);
+    }
+    const error = wrong ? 'siteError' : String([...sites]).length > MAX_SITES && 'siteFull';
+    except.ariaInvalid = String(!!error);
+    if (error) say(except, error, wrong);
+    else if (text) {
+      except.value = '';
+      if (!(await save(except, [...sites]))) except.value = text;
+    } else setText('siteMsg', '');
+  }
+  except.onchange = add;
+  // Moving here from the field has already added what it held.
+  $('siteAdd').onclick = () => {
+    if (except.value) void add();
+    except.focus();
+  };
+
+  chrome.storage.local.onChanged.addListener(load);
+  void load();
 }
 
 // --- start ------------------------------------------------------------------------
 
-function applyLocale(): void {
-  const root = document.documentElement;
-  try {
-    root.lang = chrome.i18n.getUILanguage() || 'en';
-    root.dir = chrome.i18n.getMessage('@@bidi_dir') === 'rtl' ? 'rtl' : 'ltr';
-  } catch {
-    // Keep the defaults from popup.html.
-  }
-}
-
 async function start(): Promise<void> {
-  applyLocale();
-  setText('title', t('popupTitle'));
-  document.title = t('popupTitle');
-  setText('all-label', t('popupAllSites'));
-  setText('rights', t('rightsLine'));
-  setText('privacy', t('privacyLine'));
+  // popup.html says lang="en" dir="ltr", which is what these strings are. Set both from the
+  // catalog in use once a second one ships, not from Chrome's own language.
+  for (const el of document.querySelectorAll<HTMLElement>('[data-i]')) el.textContent = t(el.dataset.i || el.id);
   // Chrome owns the list. Never read download history or retain a second copy.
-  setText('downloads', t('popupDownloads'));
-  setText('files-hint', t('popupFilesHint'));
-  $('downloads').onclick = async () => {
-    try {
-      await chrome.tabs.create({ url: 'chrome://downloads/' });
-    } catch {
-      setText('files-hint', t('popupDownloadsHelp'));
-    }
-  };
-  showLinks();
+  opens('downloads', 'chrome://downloads/', 'popupDownloadsHelp');
+  opens('shortcut', 'chrome://extensions/shortcuts', 'popupShortcutHelp');
+  // These only open a website in response to a click.
+  for (const [id, url] of Object.entries(SITE_LINKS)) $<HTMLAnchorElement>('go-' + id).href = url;
+  wireView();
+  $('all').onclick = toggleSwitch;
 
   const status = await send<'pc/status'>({ type: 'pc/status' });
-  reflectSwitch(status?.allSites ?? await chrome.permissions.contains(POWER).catch(() => false));
-  wireSwitch();
-  // This tab stays open while the user changes a shortcut or site access in Chrome.
-  const refresh = () => {
-    void showShortcut();
-    if (!$('all').hasAttribute('aria-busy')) {
-      void chrome.permissions.contains(POWER).then((on) => {
-        if (!$('all').hasAttribute('aria-busy')) reflectSwitch(on);
-      }).catch(() => undefined);
-    }
-  };
+  await refresh();
   window.addEventListener('focus', refresh);
-  // Closing Chrome's shortcut tab can reveal Options without a window focus event.
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) refresh();
-  });
+  // Closing Chrome's shortcut tab can reveal this one without a window focus event.
+  document.addEventListener('visibilitychange', refresh);
+  chrome.permissions.onAdded.addListener(refresh);
+  chrome.permissions.onRemoved.addListener(refresh);
   if (__PC_HANDOFF__) wireUrl(status ? status.settings.handoffUrl : (await readSettings()).handoffUrl);
-  await showShortcut();
   document.body.dataset.ready = '';
 }
 

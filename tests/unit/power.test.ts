@@ -57,6 +57,7 @@ function makeChrome(opts: { granted: boolean; webRequest?: boolean; session?: Re
       unregisterContentScripts: vi.fn(async ({ ids }: { ids: string[] }) => ids.forEach((id) => state.registered.delete(id))),
     },
     storage: {
+      local: { get: vi.fn(async () => ({} as Record<string, unknown>)), onChanged: event() },
       session: {
         get: vi.fn(async (key: string) => (key in state.session ? { [key]: state.session[key] } : {})),
         set: vi.fn(async (items: Record<string, unknown>) => void Object.assign(state.session, structuredClone(items))),
@@ -67,7 +68,7 @@ function makeChrome(opts: { granted: boolean; webRequest?: boolean; session?: Re
     tabs: {
       get: vi.fn(async (id: number) => {
         if (state.closed.has(id)) throw new Error(`No tab with id: ${id}.`);
-        return { id, ...state.tabs[id] };
+        return { id, url: 'https://site.test', ...state.tabs[id] };
       }),
       query: vi.fn(async () => state.open.map((id) => ({ id }))),
       sendMessage: vi.fn(async (_id: number, _msg: unknown) => undefined),
@@ -101,19 +102,51 @@ afterEach(() => {
 
 it('leaves the registry asleep on startup and restores once for concurrent readers', async () => {
   const { chrome, power } = await load({ granted: false });
-  power.attachRequestListener();
+  await power.resumeRequests();
+  expect(chrome.webRequest!.onHeadersReceived.addListener).not.toHaveBeenCalled();
   expect(chrome.storage.session.get).not.toHaveBeenCalled();
   await Promise.all([power.registryGet(4, 0), power.registryClearTab(5)]);
   expect(chrome.storage.session.get).toHaveBeenCalledExactlyOnceWith('pc.registry');
+});
+
+it('never registers a host listener on a failed grant check or a stale grant', async () => {
+  const { chrome, power } = await load({ granted: true });
+  const ev = chrome.webRequest!.onHeadersReceived;
+  chrome.permissions.contains.mockRejectedValueOnce(new Error('unavailable'));
+  await power.resumeRequests();
+  const starting = power.resumeRequests();
+  power.invalidateDiscovery();
+  await starting;
+  expect(ev.addListener).not.toHaveBeenCalled();
+  await power.resumeRequests();
+  expect(ev.listeners.size).toBe(3);
+  power.invalidateDiscovery();
+  expect(ev.listeners.size).toBe(0);
+});
+
+it('uses the restored registry before probing recurring playlists or their MP4 fragments', async () => {
+  const url = 'https://cdn.test/stream/main.m3u8';
+  const session = { 'pc.registry': [[4, [[0, [{ url, kind: 'hls', documentId: 'doc' }]]]]] };
+  const { chrome, power } = await load({ granted: true, session });
+  await power.resumeRequests();
+  const fire = chrome.webRequest!.onHeadersReceived.fire;
+  fire(headers('xmlhttprequest', url));
+  fire(headers('xmlhttprequest', 'https://cdn.test/stream/1.mp4'));
+  await settle();
+  expect(chrome.tabs.get).not.toHaveBeenCalled();
+  expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+  expect(chrome.storage.session.set).not.toHaveBeenCalled();
+  expect((await power.registryGet(4, 0, 'doc')).map(c => c.url)).toEqual([url]);
+  fire(headers('xmlhttprequest', 'https://cdn.test/new.m3u8'));
+  await settle();
+  expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1);
 });
 
 describe('syncPower', () => {
   it('requires the same complete grant as the settings switch', async () => {
     const { power, chrome } = await load({ granted: false });
     expect(await power.isAllSites()).toBe(false);
-    expect(chrome.permissions.contains).toHaveBeenCalledWith({
-      origins: ['<all_urls>'], permissions: ['webRequest', 'downloads'],
-    });
+    expect(chrome.permissions.contains).toHaveBeenCalledWith({ origins: ['<all_urls>'], permissions: ['downloads'] });
   });
 
   it('registers boot.js once and attaches the request listener when granted', async () => {
@@ -127,8 +160,8 @@ describe('syncPower', () => {
         js: ['content/boot.js'],
         matches: ['<all_urls>'],
         allFrames: true,
-        runAt: 'document_idle',
-        persistAcrossSessions: true,
+        runAt: 'document_start',
+        // persistAcrossSessions is left out on purpose: Chrome's default is true.
         excludeMatches: ['*://*.blocked.localhost/*'],
       },
     ]);
@@ -147,7 +180,7 @@ describe('syncPower', () => {
     const media = calls.find(([, f]) => f.types.includes('xmlhttprequest'))!;
     expect(media[1].types).toEqual(['xmlhttprequest', 'other']);
     expect(media[1].urls).not.toContain('<all_urls>');
-    expect(media[1].urls).toEqual(expect.arrayContaining(['*://*/*.m3u8*', '*://*/*.mp4*', '*://*/*.m4v*', '*://*/*.mov*']));
+    expect(media[1].urls).toEqual(expect.arrayContaining(['*://*/*.m3u*', '*://*/*.webm*', '*://*/*.mp4*', '*://*/*.m4v*', '*://*/*.mov*']));
     expect(media[1].urls.every((u) => u.startsWith('*://*/*.'))).toBe(true);
     expect(media[2]).toEqual(['responseHeaders']);
     // Requests by <video>/<audio> elements themselves: any URL, judged by Content-Type.
@@ -158,6 +191,45 @@ describe('syncPower', () => {
     await power.syncPower();
     expect(chrome.scripting.registerContentScripts).toHaveBeenCalledTimes(1);
     expect(chrome.webRequest!.onHeadersReceived.listeners.size).toBe(3);
+  });
+
+  it('reattaches discovery on a fresh optional grant', async () => {
+    const { chrome, state, power } = await load({ granted: false });
+    await power.syncPower();
+    expect(chrome.webRequest!.onHeadersReceived.listeners.size).toBe(0);
+    state.granted = true;
+    await power.syncPower();
+    expect(chrome.webRequest!.onHeadersReceived.listeners.size).toBe(3);
+    chrome.webRequest!.onHeadersReceived.fire(headers('media', 'https://cdn.test/first.mp4'));
+    await settle();
+    expect((await power.registryGet(4, 0)).map(c => c.url)).toEqual(['https://cdn.test/first.mp4']);
+  });
+
+  it('drops delayed script checks across revocation and immediate regrant', async () => {
+    const { chrome, state, power } = await load({ granted: true });
+    await power.syncPower();
+    const fire = chrome.webRequest!.onHeadersReceived.fire;
+    fire(headers('xmlhttprequest', 'https://cdn.test/old.m3u8'));
+    await vi.advanceTimersByTimeAsync(30);
+    state.granted = false;
+    await power.syncPower();
+    state.granted = true;
+    await power.syncPower();
+    fire(headers('media', 'https://cdn.test/new.mp4'));
+    await settle();
+    expect((await power.registryGet(4, 0)).map(c => c.url)).toEqual(['https://cdn.test/new.mp4']);
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+    expect(chrome.tabs.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reinstall network listeners after revocation during the boot update', async () => {
+    const { chrome, state, power } = await load({ granted: true });
+    chrome.scripting.registerContentScripts.mockImplementationOnce(async () => {
+      state.granted = false;
+      power.invalidateDiscovery();
+    });
+    await power.syncPower();
+    expect(chrome.webRequest!.onHeadersReceived.listeners.size).toBe(0);
   });
 
   it('unregisters, detaches and wipes the registry when revoked', async () => {
@@ -323,6 +395,25 @@ describe('request registry', () => {
     expect(chrome.storage.session.set.mock.calls.length).toBe(writes + 1);
   });
 
+  it('runs the page script once for a live playlist that keeps refreshing, and never for its segments', async () => {
+    const { chrome, power } = await load({ granted: true });
+    power.attachRequestListener();
+    const fire = chrome.webRequest!.onHeadersReceived.fire;
+    const live = headers('xmlhttprequest', 'https://cdn.test/live/chunklist.m3u8', {
+      responseHeaders: [{ name: 'content-type', value: 'application/vnd.apple.mpegurl' }],
+    });
+    fire(live);
+    await settle();
+    expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 5; i++) {
+      fire({ ...live, timeStamp: 20 + i });
+      fire(headers('xmlhttprequest', `https://cdn.test/live/fileSequence${i}.mp4`, { timeStamp: 20 + i }));
+    }
+    await settle();
+    expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1);
+    expect((await power.registryGet(4, 0)).map((e) => e.url)).toEqual(['https://cdn.test/live/chunklist.m3u8']);
+  });
+
   it('finds an extension-less MP4 a <video> element loads, by its Content-Type (#7)', async () => {
     const { chrome, power } = await load({ granted: true });
     power.attachRequestListener();
@@ -472,8 +563,8 @@ describe('blocked hosts (R8)', () => {
     js: ['content/boot.js'],
     matches: ['<all_urls>'],
     allFrames: true,
-    runAt: 'document_idle',
-    persistAcrossSessions: true,
+    runAt: 'document_start',
+    // persistAcrossSessions is left out on purpose: Chrome's default is true.
     excludeMatches: ['*://*.blocked.localhost/*'],
   };
 
@@ -543,18 +634,37 @@ describe('blocked hosts (R8)', () => {
     expect(state.session['pc.registry']).toBeUndefined();
   });
 
+  it('looks again for a list that finishes loading late, and gives up in the end', async () => {
+    const { chrome, power } = await load({ granted: true });
+    power.attachRequestListener();
+    const list = { responseHeaders: [{ name: 'content-type', value: 'application/x-mpegurl' }] };
+    const look = chrome.scripting.executeScript;
+    // The page has no record of it until its last byte is in.
+    look.mockResolvedValueOnce([{ result: [] }]).mockResolvedValueOnce([{ result: [] }]);
+    chrome.webRequest!.onHeadersReceived.fire(headers('xmlhttprequest', 'https://cdn.test/play?list=1.m3u8', list));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await power.registryGet(4, 0)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect((await power.registryGet(4, 0)).map((c) => c.url)).toEqual(['https://cdn.test/play?list=1.m3u8']);
+    look.mockClear().mockResolvedValue([{ result: [] }]);
+    chrome.webRequest!.onHeadersReceived.fire(headers('xmlhttprequest', 'https://cdn.test/play?list=2.m3u8', list));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(look).toHaveBeenCalledTimes(3);
+    expect(await power.registryGet(4, 0)).toHaveLength(1);
+  });
+
   it('checks only the exact script URL and rejects missing, indirect or stale resource timing', async () => {
     const { chrome, power } = await load({ granted: true });
     power.attachRequestListener();
     const url = 'https://cdn.test/video.m3u8';
-    chrome.webRequest!.onHeadersReceived.fire(headers('xmlhttprequest', url, { timeStamp: 120 }));
+    chrome.webRequest!.onHeadersReceived.fire(headers('xmlhttprequest', url, { timeStamp: 1000 }));
     await settle();
     const probe = chrome.scripting.executeScript.mock.calls[0] as unknown as [{
       args: [string, number]; func: (u: string, t: number) => string[]; target: { documentIds: string[] };
     }];
-    expect(probe[0].args).toEqual([url, 120]);
+    expect(probe[0].args).toEqual([url, 1000]);
     expect(probe[0].target.documentIds).toEqual(['doc']);
-    const getEntriesByName = vi.fn().mockReturnValueOnce([]).mockReturnValueOnce([{ responseEnd: 1 }]).mockReturnValueOnce([{ responseEnd: 21 }]);
+    const getEntriesByName = vi.fn().mockReturnValueOnce([]).mockReturnValueOnce([{ responseEnd: 399 }]).mockReturnValueOnce([{ responseEnd: 400 }]);
     vi.stubGlobal('performance', { timeOrigin: 100, getEntriesByName });
     vi.stubGlobal('origin', 'https://site.test');
     vi.stubGlobal('location', { ancestorOrigins: [] });
@@ -638,4 +748,103 @@ describe('blocked hosts (R8)', () => {
     await power.syncPower();
     expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(2);
   });
+});
+
+describe('passive discovery follows local visibility preferences', () => {
+  for (const view of [{ quiet: true }, { hover: false }, { skip: ['site.test'] },
+    { skip: [null] }, { skip: ['one.test,two.test'] }, { skip: 'broken' }]) {
+    it('forgets existing entries and drops pending checks on ' + JSON.stringify(view), async () => {
+      const { chrome, power, state } = await load({ granted: true });
+      state.tabs[4] = { url: 'https://www.site.test/watch' };
+      power.attachRequestListener();
+      const fire = chrome.webRequest!.onHeadersReceived.fire;
+      fire(headers('media', 'https://cdn.test/old.mp4'));
+      await settle();
+      expect(await power.registryGet(4, 0)).toHaveLength(1);
+      fire(headers('xmlhttprequest', 'https://cdn.test/wait.m3u8'));
+      await vi.advanceTimersByTimeAsync(30);
+      chrome.storage.local.onChanged.fire({ barView: { newValue: view } });
+      fire(headers('media', 'https://cdn.test/hidden.mp4'));
+      fire(headers('media', 'https://cdn.test/embedded.mp4', { frameId: 2 }));
+      await settle();
+      expect(await power.registryGet(4, 0)).toEqual([]);
+      expect(await power.registryGet(4, 2)).toEqual([]);
+      expect(state.session['pc.registry']).toEqual([]);
+      expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+      expect(await power.isAllSites()).toBe(true);
+      chrome.storage.local.onChanged.fire({ barView: { oldValue: view } });
+      fire(headers('media', 'https://cdn.test/new.mp4'));
+      await settle();
+      expect((await power.registryGet(4, 0)).map(c => c.url)).toEqual(['https://cdn.test/new.mp4']);
+    });
+  }
+
+  it('checks initial exclusions against the entire frame chain, media, redirect, tab and initiator', async () => {
+    const { chrome, power, state } = await load({ granted: true });
+    chrome.storage.local.get.mockResolvedValue({ barView: { skip: ['excluded.test'] } });
+    state.tabs[4] = { url: 'https://site.test/watch' };
+    state.tabs[8] = { url: undefined };
+    state.tabs[5] = { url: 'https://other.test', pendingUrl: 'https://excluded.test' };
+    power.attachRequestListener();
+    const fire = chrome.webRequest!.onHeadersReceived.fire;
+    chrome.scripting.executeScript.mockResolvedValueOnce([{ result: ['https://cdn.test', 'https://www.excluded.test', 'https://site.test'] }]);
+    fire(headers('media', 'https://cdn.test/still.mp4', { frameId: 2 }));
+    fire(headers('media', 'https://cdn.test/from.mp4', { initiator: 'https://player.excluded.test' }));
+    fire(headers('media', 'https://excluded.test/top.mp4', { requestId: 'chain', statusCode: 302 }));
+    fire(headers('media', 'https://cdn.test/to.mp4', { requestId: 'chain' }));
+    fire(headers('media', 'https://cdn.test/pending.mp4', { tabId: 5 }));
+    fire(headers('media', 'https://cdn.test/no-url.mp4', { tabId: 8 }));
+    fire(headers('media', 'https://cdn.test/ok.mp4'));
+    await settle();
+    expect(chrome.storage.local.get).toHaveBeenCalledTimes(1);
+    expect((await power.registryGet(4, 0)).map(c => c.url)).toEqual(['https://cdn.test/ok.mp4']);
+    expect(JSON.stringify(state.session).match(/https:[^"]+/g)).toEqual(['https://cdn.test/ok.mp4']);
+    chrome.storage.local.onChanged.fire({
+      barView: { oldValue: { skip: ['excluded.test'] }, newValue: { skip: ['excluded.test'], right: true } },
+    });
+    expect(await power.registryGet(4, 0)).toHaveLength(1);
+  });
+
+  it('fails closed on settings read failure, even with a session mirror', async () => {
+    const session = { 'pc.registry': [[4, [[0, [{ url: 'https://cdn.test/old.mp4' }]]]]] };
+    const { chrome, power, state } = await load({ granted: true, session });
+    chrome.storage.local.get.mockRejectedValue(new Error('unavailable'));
+    power.attachRequestListener();
+    chrome.webRequest!.onHeadersReceived.fire(headers('media', 'https://cdn.test/private.mp4'));
+    await settle();
+    expect(await power.registryGet(4, 0)).toEqual([]);
+    expect(state.session['pc.registry']).toEqual([]);
+    expect(chrome.tabs.get).not.toHaveBeenCalled();
+  });
+
+  it('a stale initial snapshot cannot record into the newer quiet interval', async () => {
+    const { chrome, power } = await load({ granted: true });
+    let release!: (x: Record<string, unknown>) => void;
+    chrome.storage.local.get.mockImplementationOnce(() => new Promise(res => { release = res; }));
+    power.attachRequestListener();
+    const fire = chrome.webRequest!.onHeadersReceived.fire;
+    fire(headers('media', 'https://cdn.test/first.mp4'));
+    chrome.storage.local.onChanged.fire({ barView: { newValue: { quiet: true } } });
+    release({});
+    fire(headers('media', 'https://cdn.test/second.mp4'));
+    await settle();
+    expect(await power.registryGet(4, 0)).toEqual([]);
+    expect(chrome.tabs.get).not.toHaveBeenCalled();
+  });
+});
+
+it('does not resurrect pending frame checks when discovery is paused and resumed', async () => {
+  const { chrome, power, state } = await load({ granted: true });
+  let finish!: (frames: { result: string[] }[]) => void;
+  chrome.scripting.executeScript.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  power.attachRequestListener();
+  chrome.webRequest!.onHeadersReceived.fire(headers('media', 'https://cdn.test/in-flight.mp4', { frameId: 2 }));
+  await settle();
+  const quiet = { quiet: true };
+  chrome.storage.local.onChanged.fire({ barView: { newValue: quiet } });
+  chrome.storage.local.onChanged.fire({ barView: { oldValue: quiet } });
+  finish([{ result: ['https://player.test', 'https://site.test'] }]);
+  await settle();
+  expect(await power.registryGet(4, 2)).toEqual([]);
+  expect(state.session['pc.registry']).toBeUndefined();
 });

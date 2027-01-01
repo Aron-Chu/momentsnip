@@ -1,9 +1,10 @@
 # Security policy
 
-## Supported versions
+## Which versions get fixes
 
-Momentsnip has not been published to a browser store yet. Security fixes go to
-`main`; build from there. Include the commit you built from in a report.
+Security fixes go into the newest version only, and older versions are not
+patched. If you installed Momentsnip from the Chrome Web Store, Chrome updates
+it for you. If you built it from source, build again from the newest `main`.
 
 ## Reporting a vulnerability
 
@@ -11,8 +12,17 @@ Do **not** open a public issue, discussion or pull request with exploit
 details, proof-of-concept code or secrets.
 
 Report it privately through GitHub: on this repository, open **Security →
-Report a vulnerability**. That is the only reporting channel; there is no
-security mailbox.
+[Report a vulnerability](https://github.com/Aron-Chu/momentsnip/security/advisories/new)**.
+That is the only reporting channel; there is no security mailbox.
+
+Please say:
+
+- **which version you have.** Open `chrome://extensions`, find Momentsnip and
+  choose **Details**: the number is under **Version**. If you built it
+  yourself, add the commit (`git rev-parse HEAD`);
+- your Chrome version (`chrome://version`) and system;
+- whether **Work on all sites** was on;
+- the steps, and what someone could do with the flaw.
 
 ## What counts
 

@@ -4,14 +4,16 @@
 // store      default permissions, BLOCKED_HOSTS on, minified, no source maps, no hand-off
 // e2e        like store output but localhost host access granted at install (Playwright
 //            cannot click the toolbar button, so activeTab can never be granted in tests)
-// e2e-power  "Work on all sites" pre-granted: <all_urls>, webRequest, downloads required
+// e2e-power  "Work on all sites" pre-granted: <all_urls> and downloads required
 import { build, transform } from 'esbuild';
+import { barCSS } from '../src/ui/styles.js';
 import { minify as minifyBundle } from 'terser';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ENTRIES, HANDOFF_MESSAGES, STATIC, STATIC_SKIP, TARGETS, defineFor, dropHandoff, handoffFor } from './build-config.mjs';
+import { PRIVATE_FIELDS, leanMedia } from './lean-media.mjs';
+import { ENTRIES, HANDOFF_MESSAGES, PICKER_FIELDS, STATIC, STATIC_SKIP, TARGETS, defineFor, dropComments, dropHandoff, handoffFor, leanPage } from './build-config.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = process.argv.find((a) => a.startsWith('--target='));
@@ -41,7 +43,35 @@ function leanCatalog(full) {
 }
 
 const minify = target !== 'dev';
+// Compile the complete shadow stylesheet once, without adding a network
+// request or making an extension asset available to sites.
+const compactStyles = {
+  name: 'clip-styles',
+  setup(builder) {
+    builder.onLoad({ filter: /[\\/]ui[\\/]styles\.js$/ }, async () => {
+      // Inline the static Lens palette before CSS minification. Keep runtime
+      // variables (e.g. touch sizing) and any overridden tokens intact.
+      const raw = barCSS();
+      const palette = new Map();
+      const declarations = /(--sc-[a-z0-9-]+):([^;{}]+);/g;
+      for (const [, key, value] of raw.matchAll(declarations)) {
+        palette.set(key, palette.has(key) ? null : value);
+      }
+      const inline = raw.replace(declarations, (rule, key) => palette.get(key) ? '' : rule)
+        .replace(/var\((--sc-[a-z0-9-]+)\)/g, (ref, key) => palette.get(key) ?? ref);
+      const { code } = await transform(inline, {
+        loader: 'css', target: 'chrome120', minify: true, legalComments: 'none',
+      });
+      // Escape the characters that are safe in a string but not in every script.
+      const css = JSON.stringify(code.trim()).replace(/[<>\u2028\u2029]/g,
+        (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+      return { contents: 'export const barCSS = () => ' + css };
+    });
+  },
+};
 const common = {
+  mangleProps: minify ? PRIVATE_FIELDS : undefined,
+  plugins: minify ? [leanMedia, compactStyles] : [leanMedia],
   bundle: true,
   minify,
   sourcemap: target === 'dev' ? 'inline' : false,
@@ -60,16 +90,23 @@ if (missing.length) {
   process.exit(1);
 }
 await Promise.all(
-  ENTRIES.map(([src, dest, format]) => build({ ...common, entryPoints: [join(root, src)], outfile: join(out, dest), format })),
+  ENTRIES.map(([src, dest, format]) => build({
+    ...common,
+    // Only MediaRegistry methods internal to this worker. Preserve storage keys and message fields.
+    ...(minify && dest === 'sw.js' && { mangleProps: new RegExp(PRIVATE_FIELDS.source + '|^(record|wants|clearFrame|clearTab|clearAll)$') }),
+    ...(minify && dest === 'content/picker.js' && { mangleProps: new RegExp(`${PRIVATE_FIELDS.source}|^(${PICKER_FIELDS.join('|')})$`) }),
+    entryPoints: [join(root, src)], outfile: join(out, dest), format,
+  })),
 );
-// Keep the startup bundles small. Use the same pass for store and browser
+// Keep the bundles small. Use the same pass for store and browser
 // tests and preserve Chrome API names, message fields and storage keys.
 if (minify) {
-  for (const file of ['sw.js', 'content/boot.js', 'content/picker.js']) {
+  for (const file of ['sw.js', 'content/boot.js', 'content/picker.js', 'content/engine.js', 'popup/popup.js', 'popup/queue.js']) {
     const path = join(out, file);
     const { code } = await minifyBundle(await readFile(path, 'utf8'), {
       ecma: 2020,
-      compress: { passes: 2 },
+      // A function that uses neither this nor arguments is as good as an arrow; none of ours is called with new.
+      compress: { passes: 4, unsafe_arrows: !file.endsWith('engine.js'), hoist_funs: false },
       mangle: { properties: false },
       format: { comments: false },
     });
@@ -91,6 +128,8 @@ for (const [src, dest] of STATIC) {
 for (const f of await readdir(out, { recursive: true })) {
   const file = join(out, f);
   if (!handoff && /\.(css|html)$/.test(f)) await writeFile(file, dropHandoff(await readFile(file, 'utf8')));
+  if (f.endsWith('popup.html')) await writeFile(file, dropComments(await readFile(file, 'utf8')));
+  if (minify && /(popup|queue)\.html$/.test(f)) await writeFile(file, leanPage(await readFile(file, 'utf8')));
   if (minify && f.endsWith('.css')) {
     const { code } = await transform(await readFile(file, 'utf8'), { loader: 'css', minify: true, target: 'chrome120', legalComments: 'none' });
     await writeFile(file, code);

@@ -15,6 +15,10 @@
     "message": "Clip a video on this page",
     "description": "Keyboard shortcut description on chrome://extensions/shortcuts."
   },
+  "menuHome": {
+    "message": "Website ↗",
+    "description": "Settings link to the Momentsnip website. Keep the arrow on the same line."
+  },
   "menuClip": {
     "message": "Clip a section",
     "description": "Right-click menu item, on a video and on a page or frame (a player's layer can cover the video)."
@@ -46,7 +50,7 @@
     "description": "No video is ready while the page is still loading."
   },
   "pickingHint": {
-    "message": "Choose the video to clip. Press Esc to cancel.",
+    "message": "Press Clip on the video you want. Press Esc to cancel.",
     "description": "Shown while several videos are outlined for picking."
   },
   "barSave": {
@@ -55,7 +59,7 @@
   },
   "barCancel": {
     "message": "Cancel",
-    "description": "Replaces Close while a save or recording runs."
+    "description": "Replaces Close while a save runs."
   },
   "barClose": {
     "message": "Close (Esc)",
@@ -74,33 +78,19 @@
     "description": "The play selection button while the selection is playing: pauses it."
   },
   "barWholeVideo": {
-    "message": "Whole video",
+    "message": "Zoom out",
     "description": "Small button over the timeline that zooms back out to show the whole video."
   },
   "modeFast": {
     "message": "Fast copy",
     "description": "Mode label next to Save: copies only the section, no re-encoding."
   },
-  "modeRecord": {
-    "message": "Real-time recording",
-    "description": "Mode label next to Save: the clip is recorded while it plays."
-  },
   "modeFastHint": {
-    "message": "Copies this section without re-encoding. The file can include a few frames just outside it.",
+    "message": "Copies this section. Some files keep a little from before the start too.",
     "description": "Tooltip for the Fast copy label. The copy starts at the keyframe before the start, so frames just outside the range can be in the file; say so before the user saves."
   },
-  "modeRecordHint": {
-    "message": "A $LENGTH$ clip takes $LENGTH$ to record.",
-    "description": "Tooltip for the Real-time recording label.",
-    "placeholders": {
-      "length": {
-        "content": "$1",
-        "example": "30 s"
-      }
-    }
-  },
   "rangeKeys": {
-    "message": "← → Move focused handle · Esc Close",
+    "message": "← → Move this end · Esc Close",
     "description": "Visible in the clip bar and the description of each slider. Left and right arrows adjust the focused endpoint."
   },
   "rightsLine": {
@@ -108,8 +98,8 @@
     "description": "Quiet rights reminder on the bar and in the popup."
   },
   "privacyLine": {
-    "message": "Clips stay on this computer.",
-    "description": "Privacy note in the popup."
+    "message": "Clips and settings stay on this computer. File names can include the page title.",
+    "description": "Privacy note at the foot of Settings."
   },
   "popupLinkHelp": {
     "message": "Help",
@@ -127,6 +117,52 @@
     "message": "This video is protected and can't be clipped.",
     "description": "Hard stop for DRM-protected video. No workaround is offered."
   },
+  "noticeWaitForMain": {
+    "message": "Wait for the main video to resume before you preview or save.",
+    "description": "The selected Twitch archive is paused under another video."
+  },
+  "previewFrames": {
+    "message": "Preview frames",
+    "description": "Sample the video timeline."
+  },
+  "previewFramesHint": {
+    "message": "Pauses and seeks through the video, then returns to your position. May load all of it.",
+    "description": "Explain on-demand filmstrip."
+  },
+  "previewFramesStop": {
+    "message": "Stop preview",
+    "description": "Cancel preview sampling."
+  },
+  "savedLead": {
+    "message": "$SECONDS$ s from before your start stays hidden in this file. Some apps show it.",
+    "description": "Added to the saved message only when the picture could not be encoded again, so the file starts before the chosen frame.",
+    "placeholders": {
+      "seconds": {
+        "content": "$1",
+        "example": "1.3"
+      }
+    }
+  },
+  "actionSettings": {
+    "description": "Open extension options without requesting permissions.",
+    "message": "Open settings"
+  },
+  "firstClip": {
+    "description": "How to activate the extension for the first time.",
+    "message": "No button in the toolbar? Pin Momentsnip from Chrome’s Extensions menu, or right-click a video and choose Clip a section."
+  },
+  "stopBlockedPlayer": {
+    "description": "A restricted embedded player.",
+    "message": "Momentsnip is turned off for this player."
+  },
+  "stopOffscreen": {
+    "description": "Video outside the viewport.",
+    "message": "Scroll the video into view, then open Momentsnip again."
+  },
+  "stopInterrupted": {
+    "description": "The source was replaced during a save.",
+    "message": "The player changed before the clip was saved. Open Momentsnip on the new video and try again."
+  },
   "stopBlockedHost": {
     "message": "Momentsnip is turned off on this site in this version. Try a video on another site.",
     "description": "Hard stop on a blocked host in the store build."
@@ -140,24 +176,16 @@
     "description": "Video is under the minimum on-screen size."
   },
   "stopNeedsAllSites": {
-    "message": "No video found here. For an embedded player, right-click the Momentsnip icon, choose Options and turn on Work on all sites. Reload the page.",
+    "message": "No video found here. For an embedded player, open settings, turn on Work on all sites, then reload this page.",
     "description": "Embedded cross-origin player needs the optional all-sites permission."
   },
-  "noticeCors": {
-    "message": "This page blocks direct copying. You can record the section in real time instead.",
-    "description": "Media can't be read from the page; offer recording."
-  },
-  "noticeCorsAllSites": {
-    "message": "This page blocks direct copying. Record in real time, or right-click Momentsnip and choose Options to turn on Work on all sites.",
-    "description": "Media can't be read from the page, all-sites is off, and the player can be recorded."
-  },
   "noticeCorsAllSitesOnly": {
-    "message": "This page blocks direct copying. Right-click Momentsnip, choose Options and turn on Work on all sites. Then try saving again.",
-    "description": "Media can't be read from the page, all-sites is off, and the player can't be recorded either."
+    "message": "This page blocks direct copying. Open settings and turn on Work on all sites. Then try saving again.",
+    "description": "Media can't be read from the page, and all-sites is off."
   },
   "noticeCorsNone": {
-    "message": "This video's site doesn't allow copying or recording it.",
-    "description": "Media can't be read even with all-sites on, and the player can't be recorded."
+    "message": "This video's site doesn't allow copying it. Try another video.",
+    "description": "Media can't be read even with all-sites on."
   },
   "noticeRefused": {
     "message": "The site refused to send the video. The link may have expired or need a sign-in. Reload the page and try again.",
@@ -168,7 +196,7 @@
     "description": "The extension was updated or reloaded while this page was open."
   },
   "noticeSaveBlocked": {
-    "message": "This page stopped the download, so nothing was saved. Try again.",
+    "message": "The browser didn't start the download, so nothing was saved.",
     "description": "A page script cancelled the in-page download click."
   },
   "noticeNoRange": {
@@ -180,15 +208,19 @@
     "description": "Network error after retries."
   },
   "noticeUnsupported": {
-    "message": "This video's format can't be copied directly. You can record it in real time instead.",
+    "message": "This video's format can't be copied. Try another video.",
     "description": "Container or codec the fast copy can't handle."
   },
-  "noticeInterrupted": {
-    "message": "Recording stopped because the tab was hidden or the video changed. Keep this tab in view and try again.",
-    "description": "Recording was interrupted."
+  "noticeMixedParts": {
+    "message": "An ad was stitched in here. Choose a part on one side of it.",
+    "description": "The section runs across a stream's change of setup, which usually means an inserted ad."
+  },
+  "noticeJoined": {
+    "message": "This video is made of joined parts, often because of an ad. The clip may start a little early or late.",
+    "description": "Before saving, with the button Save this one anyway. A stream's parts were joined before this section, so its exact start is not known."
   },
   "noticeTooShort": {
-    "message": "Clips must be at least $MIN$ long. Drag the edges further apart.",
+    "message": "Clips must be at least $MIN$ long. Drag the two times further apart.",
     "description": "Range under the minimum length.",
     "placeholders": {
       "min": {
@@ -198,7 +230,7 @@
     }
   },
   "noticeTooLong": {
-    "message": "Clips can be up to $MAX$ long in this mode. Make the range shorter.",
+    "message": "Clips can be up to $MAX$ long. Make the range shorter.",
     "description": "Range over the maximum length.",
     "placeholders": {
       "max": {
@@ -212,12 +244,12 @@
     "description": "Output would be too big to hold in memory."
   },
   "noticeFileTooLarge": {
-    "message": "This video is too large to download whole, so this section can't be copied.",
+    "message": "This video is too large to download whole, so this section can't be copied. Try a shorter video.",
     "description": "Download the whole file and trim was chosen, but the whole file is over the size limit; a shorter range cannot help."
   },
   "noticeCancelled": {
-    "message": "Save cancelled. Nothing was downloaded.",
-    "description": "The user cancelled a save or recording."
+    "message": "Save cancelled. No clip was saved.",
+    "description": "The user cancelled a save."
   },
   "noticeLiveMoved": {
     "message": "The live stream moved on before this section could be saved. Check the range, then save again.",
@@ -244,12 +276,48 @@
     "description": "Chrome's download of a finished clip was cancelled or failed (extension-context save)."
   },
   "noticeLocalAddress": {
-    "message": "This video comes from your own computer or network, so Momentsnip can't copy it.",
+    "message": "This video comes from your own computer or network, so Momentsnip can't copy it. Try a video on a website.",
     "description": "Extension-context save refused: the media is on localhost or a private network address and the page is not."
   },
+  "noticeNoSource": {
+    "message": "Momentsnip can't find a file to copy for this video. Reload the page once. If that doesn't help, try another video.",
+    "description": "Nothing fetchable was found for this video, with Work on all sites on."
+  },
+  "noticeNoSourceSettings": {
+    "message": "Momentsnip can't find a file to copy for this video. Open settings, turn on Work on all sites, then reload this page.",
+    "description": "Nothing fetchable was found for this video, and Work on all sites is off."
+  },
+  "noticeNoSound": {
+    "message": "The picture can be copied, but Momentsnip can't find this video's sound, so nothing was saved. Play it for a moment, then try again.",
+    "description": "The player was heard, but no file holds its sound. A silent clip would be wrong."
+  },
   "noticeAmbiguousSource": {
-    "message": "Another player could be using this source. Fast copy stopped to avoid saving the wrong video.",
-    "description": "Another video appeared or its duration became known before Save."
+    "message": "Momentsnip can't tell which file on this page is this video, so nothing was saved.",
+    "description": "Files were found, but nothing ties one to the selected player."
+  },
+  "noticeOtherPicture": {
+    "message": "The file found for this video shows another picture, so nothing was saved. Reload this page, then clip.",
+    "description": "What the player showed at the moment of Save is not what the found file shows at that time. Buttons: Reload page, Save this one anyway."
+  },
+  "noticeUnsure": {
+    "message": "This page has loaded too much to be sure this is the right video. Reload it, then clip.",
+    "description": "Chrome lists only the first requests of a page, so the file found may be another video's, and its picture could not be compared. Buttons: Reload page, Save this one anyway."
+  },
+  "noticeFileChanged": {
+    "message": "This site changed the video's file after you opened it, so nothing was saved. Reload this page, then clip.",
+    "description": "The file at the player's address is not the one the bar read there when it opened. Buttons: Reload page, Save this one anyway."
+  },
+  "noticeUnchecked": {
+    "message": "Momentsnip can't check that this file is the video you see. Reload this page and try again, or save it and look.",
+    "description": "Neither the player's picture nor its file could be compared with the file Save would copy. Nothing was saved yet, and it is said once a video. Buttons: Reload page, Save this one anyway."
+  },
+  "noticeReloadFirst": {
+    "message": "Momentsnip can't see everything this page has loaded, so it can't find this video's file. Reload this page, then clip before scrolling far.",
+    "description": "Chrome lists only the first requests of a page, and a page can clear that list. After a reload the video's file is on it."
+  },
+  "noticeBehind": {
+    "message": "Another video is in front of this one now. To clip that one, close this and choose Clip on it.",
+    "description": "Save was pressed after the page put a second player over the chosen one."
   },
   "noticeVideoChanged": {
     "message": "The video changed, so the range was reset. Choose a section again.",
@@ -279,6 +347,10 @@
     "message": "Clip saved. Find it in Downloads.",
     "description": "Screen reader announcement after Chrome reports the clip saved."
   },
+  "sourceSilent": {
+    "message": "Source has no audio.",
+    "description": "The verified source playlist lists only video, so the MP4 has no audio track."
+  },
   "toastStarted": {
     "message": "Download started: $FILE$. Check Downloads.",
     "description": "Shown after the page hands a finished clip to the browser. The page cannot see whether the download completes, so this must not say saved.",
@@ -303,13 +375,13 @@
     "message": "Download started. Check Downloads.",
     "description": "Screen reader announcement after the page hands a finished clip to the browser."
   },
-  "actionRecordInstead": {
-    "message": "Record it instead",
-    "description": "Switch to real-time recording."
-  },
   "actionRetry": {
     "message": "Try again",
     "description": "Retry the save."
+  },
+  "actionSaveAnyway": {
+    "message": "Save this one anyway",
+    "description": "Save although the bar has said what may be off: the page put another video into the player, another player is in front of the chosen video, the file found shows another picture, or the video is made of joined parts and the clip may start a little early or late."
   },
   "actionContinueFull": {
     "message": "Download the whole file and trim",
@@ -363,14 +435,6 @@
       }
     }
   },
-  "labelIn": {
-    "message": "In",
-    "description": "Readout label for the clip start time."
-  },
-  "labelOut": {
-    "message": "Out",
-    "description": "Readout label for the clip end time."
-  },
   "labelDuration": {
     "message": "Length",
     "description": "Readout label for the clip length."
@@ -415,29 +479,7 @@
   },
   "savingStart": {
     "message": "Getting ready",
-    "description": "Save button text while the copy engine loads."
-  },
-  "recordingProgress": {
-    "message": "Recording $ELAPSED$ of $TOTAL$",
-    "description": "Progress text while recording.",
-    "placeholders": {
-      "elapsed": {
-        "content": "$1",
-        "example": "0:12"
-      },
-      "total": {
-        "content": "$2",
-        "example": "0:30"
-      }
-    }
-  },
-  "recordQualityHint": {
-    "message": "For smoother recording, try 1080p in the player.",
-    "description": "Before recording above 1080p. The user controls quality in the site's video player."
-  },
-  "recordingHint": {
-    "message": "Recording in real time. Keep this tab open and leave the player alone until it finishes.",
-    "description": "Shown while recording."
+    "description": "Save button text while the bar looks for the video's file, and while the copy engine loads."
   },
   "popupTitle": {
     "message": "Momentsnip settings",
@@ -452,16 +494,16 @@
     "description": "Popup: injecting into the tab failed."
   },
   "popupFileAccess": {
-    "message": "To clip a file on this computer, open Momentsnip's details on Chrome's Extensions page and turn on Allow access to file URLs.",
-    "description": "Popup and toolbar button tooltip: the tab shows a local file and Momentsnip is not allowed to read local files. 'Allow access to file URLs' is the exact Chrome switch name."
+    "message": "Momentsnip clips videos on web pages. It can't clip a video file on this computer, but a video editor can.",
+    "description": "Shown when the tab or the video is a file on the computer (a file:// address), in a build that cannot copy one."
   },
   "popupAllSites": {
     "message": "Work on all sites",
     "description": "Popup switch for the optional all-sites permission."
   },
   "popupAllSitesDenied": {
-    "message": "Chrome didn’t grant access. You can still clip videos from the toolbar.",
-    "description": "Options page."
+    "message": "Chrome didn’t grant access, so this stays off. You can still clip from the toolbar.",
+    "description": "Settings: the person refused Chrome’s prompt. Calm, not an error."
   },
   "popupHandoffLabel": {
     "message": "Tiltup address",
@@ -479,25 +521,33 @@
     "message": "Address saved.",
     "description": "The Tiltup address was saved."
   },
+  "appAbout": {
+    "message": "A separate Windows app. It trims videos already on your PC, saves whole videos from some public links, makes GIFs, sound files and pictures, and keeps them in one library.",
+    "description": "Settings, under the heading Momentsnip Desktop: what the app adds. Every part must be true of the app."
+  },
+  "appLink": {
+    "message": "What it does, and if it’s out yet",
+    "description": "Settings: link to the Desktop page on momentsnip.com, which says if the app can be downloaded."
+  },
   "popupDownloads": {
     "message": "Open Chrome downloads",
     "description": "Open the browser's downloads list to find a clip."
   },
   "popupFilesHint": {
-    "message": "Find a saved clip or check its progress. Momentsnip keeps no extra copy.",
-    "description": "Where to find saved files."
+    "message": "Clips go to Chrome’s download folder. Momentsnip keeps no extra copy.",
+    "description": "Settings, above Open Chrome downloads."
   },
   "popupDownloadsHelp": {
     "message": "Open chrome://downloads/ in a new tab to find your clip.",
     "description": "Fallback if Chrome cannot open the downloads list."
   },
   "popupShortcut": {
-    "message": "Change shortcut $KEYS$",
+    "message": "Clip shortcut $KEYS$",
     "description": "Shows the keyboard shortcut.",
     "placeholders": {
       "keys": {
         "content": "$1",
-        "example": "Alt+Shift+C"
+        "example": "Alt+Shift+S"
       }
     }
   },
@@ -506,24 +556,16 @@
     "description": "Popup help for popupShortcutHelp."
   },
   "popupGrantOff": {
-    "message": "Show Clip on hover. To find video sources, Momentsnip temporarily saves media addresses in this browser. Requires access to all sites and downloads.",
-    "description": "Popup help for popupGrantOff."
+    "message": "Adds a Clip button to videos and copies from more sites.",
+    "description": "Settings: what Work on all sites gives, while it is off."
   },
   "popupGrantOn": {
-    "message": "Access to all sites and downloads is on. To find video sources, Momentsnip temporarily saves media addresses in this browser. Reload open video pages to see Clip.",
-    "description": "Options page."
-  },
-  "popupAccessOff": {
-    "message": "What Chrome will ask",
-    "description": "Popup help for popupAccessOff."
-  },
-  "popupAccessOn": {
-    "message": "What Momentsnip can access",
-    "description": "Popup help for popupAccessOn."
+    "message": "Reload pages that were already open to see Clip.",
+    "description": "Settings: what to do after turning Work on all sites on. Chrome may not report media requests to the extension until it restarts."
   },
   "popupShortcutNone": {
-    "message": "Set a keyboard shortcut ↗",
-    "description": "Shown when the user removed the shortcut."
+    "message": "Not set",
+    "description": "Settings: the value beside Change shortcut when Chrome has no key for it."
   },
   "timeHour": {
     "message": "$N$ hour",
@@ -615,56 +657,12 @@
       }
     }
   },
-  "recordUnsupported": {
-    "message": "This browser can't record this video.",
-    "description": "Recorder: shown when a real-time recording cannot start or stops early."
-  },
-  "recordCors": {
-    "message": "This video can't be recorded because its site doesn't allow it.",
-    "description": "Recorder: shown when a real-time recording cannot start or stops early."
-  },
-  "recordCancelled": {
-    "message": "Recording cancelled.",
-    "description": "Recorder: shown when a real-time recording cannot start or stops early."
-  },
-  "recordTabHidden": {
-    "message": "Recording stopped because the tab was hidden. Keep the tab open and try again.",
-    "description": "Recorder: shown when a real-time recording cannot start or stops early."
-  },
-  "recordSourceChanged": {
-    "message": "Recording stopped because the video changed. Try again.",
-    "description": "Recorder: shown when a real-time recording cannot start or stops early."
-  },
-  "recordUserSeeked": {
-    "message": "Recording stopped because the video was moved. Leave the player alone while recording.",
-    "description": "Recorder: shown when a real-time recording cannot start or stops early."
-  },
-  "recordStalled": {
-    "message": "Recording stopped because the video stopped loading. Try again.",
-    "description": "Recorder: shown when a real-time recording cannot start or stops early."
-  },
-  "recordNeedsPlay": {
-    "message": "The video must be playing to record. Press play, then save again.",
-    "description": "Recorder: shown when a real-time recording cannot start or stops early."
-  },
-  "recordSeekFailed": {
-    "message": "The video couldn't jump to the start of the clip. Try again.",
-    "description": "Recorder: shown when a real-time recording cannot start or stops early."
-  },
-  "recordEmptyMuted": {
-    "description": "Recording stopped without media. Suggest a way to retry.",
-    "message": "Chrome recorded no data. Turn on the video’s sound and try again."
-  },
-  "recordEmpty": {
-    "description": "Recording stopped without media. Suggest a way to retry.",
-    "message": "Chrome recorded no data. Play the video and try again."
-  },
-  "recordFailed": {
-    "message": "Recording failed. Try again.",
-    "description": "Recorder: shown when a real-time recording cannot start or stops early."
+  "grantAsk": {
+    "message": "What Chrome asks for",
+    "description": "Settings: opens the full wording of the access behind Work on all sites (popupAllSitesAdds while it is off, popupAllSitesOn while it is on)."
   },
   "popupAllSitesAdds": {
-    "message": "Chrome will ask to read and change all your data on all websites and to manage your downloads. Momentsnip notes video addresses until the tab closes or loads a new page.",
+    "message": "Chrome will ask to read and change all your data on all websites and to manage your downloads. With hover on, Momentsnip notes video addresses in this browser until you leave the page or close the tab. You can turn this off here at any time.",
     "description": "Help text under the Work on all sites switch while it is off: what it adds, both things Chrome's prompt will ask for (it asks for all-sites access and downloads together; keep Chrome's own wording for the two), and the media addresses it notes (src/background/power.ts, cleared on navigation, tab close, revocation and browser restart)."
   },
   "popupHandoffInvalidHttp": {
@@ -693,26 +691,12 @@
       }
     }
   },
-  "modeRecordDetail": {
-    "message": "takes $LENGTH$",
-    "description": "Detail next to Real-time recording: how long recording takes, which is the length of the clip.",
-    "placeholders": {
-      "length": {
-        "content": "$1",
-        "example": "30 s"
-      }
-    }
-  },
   "popupStatusOnClick": {
-    "message": "Click Momentsnip in the toolbar to clip a video. It only checks the page when you ask.",
-    "description": "Options page."
-  },
-  "popupStatusAllSites": {
-    "message": "Click Momentsnip in the toolbar or hover over a video to start a clip.",
+    "message": "Play a video. Click Momentsnip in the toolbar, drag the two times to choose a section, then save.",
     "description": "Options page."
   },
   "popupAllSitesOn": {
-    "message": "Momentsnip can read and change all your data on all websites and manage your downloads until you turn this off. It notes the addresses of videos each tab loads, and forgets them when the tab closes or loads a new page.",
+    "message": "Momentsnip can read and change all your data on all websites and manage your downloads until you turn this off. With hover on, it notes video addresses in this browser until you leave the page or close the tab. If Fast copy is missing, restart Chrome.",
     "description": "Help text under the Work on all sites switch while it is on: the access it holds (the same two things Chrome asked for), how to remove it, and the media addresses it notes (see popupAllSitesAdds)."
   },
   "popupMakeTitle": {
@@ -752,5 +736,358 @@
   "popupMakeRemoved": {
     "message": "Open Tiltup button removed.",
     "description": "Popup: the Tiltup address was cleared."
+  },
+  "barWidth": {
+    "message": "Width",
+    "description": "Clip bar display and help"
+  },
+  "barMore": {
+    "message": "More tools",
+    "description": "Clip bar display and help"
+  },
+  "barLess": {
+    "message": "Fewer tools",
+    "description": "Clip bar display and help"
+  },
+  "barFit": {
+    "message": "Fit video",
+    "description": "Clip bar display and help"
+  },
+  "barTips": {
+    "message": "← → 0.1 s · Shift 1 s · I / O set edges · Ctrl + wheel zooms",
+    "description": "Clip bar display and help"
+  },
+  "whereTitle": {
+    "message": "Where Clip appears",
+    "description": "Settings group: which sites and videos show the Clip button."
+  },
+  "viewTitle": {
+    "message": "How the clip bar looks",
+    "description": "Settings group: the bar’s width and whether it opens expanded."
+  },
+  "viewSize": {
+    "message": "Default width",
+    "description": "Clip bar display and help"
+  },
+  "viewMode": {
+    "message": "Show all controls when the bar opens",
+    "description": "Clip bar display and help"
+  },
+  "mascotLabel": {
+    "message": "Show the mascot on the clip bar",
+    "description": "Switch in Momentsnip settings, off by default: a small character that stands on the strip and follows the clip."
+  },
+  "timeHint": {
+    "message": "Drag to move this end. Click to type a time.",
+    "description": "Tooltip on each of the two times on the clip bar, which are also what it is dragged by."
+  },
+  "viewLoad": {
+    "message": "Couldn’t read your settings. Reload this page to try again.",
+    "description": "Settings: stored choices could not be read, so the controls stay off."
+  },
+  "viewError": {
+    "message": "Not saved. Try again.",
+    "description": "Settings: shown next to a control whose change could not be stored. The control goes back to its stored value."
+  },
+  "howTitle": {
+    "message": "Your first clip:",
+    "description": "Settings group: how to make a clip."
+  },
+  "howBody": {
+    "message": "Keys: I sets the start, O the end, Space plays the section, Esc closes.",
+    "description": "Settings, Your first clip."
+  },
+  "guideLink": {
+    "message": "Clipping guide",
+    "description": "Clip bar display and help"
+  },
+  "limitsLink": {
+    "message": "Supported videos",
+    "description": "Clip bar display and help"
+  },
+  "viewSaved": {
+    "message": "Saved",
+    "description": "Settings: shown for a moment next to the control that was changed."
+  },
+  "quietLabel": {
+    "description": "Label or instruction in Momentsnip settings.",
+    "message": "Quiet mode"
+  },
+  "quietHint": {
+    "description": "Settings: what Quiet mode does.",
+    "message": "No Clip button and no motion. The toolbar still works."
+  },
+  "hoverLabel": {
+    "description": "Label or instruction in Momentsnip settings.",
+    "message": "Show Clip on hover"
+  },
+  "exceptTitle": {
+    "message": "Hide Clip on these sites",
+    "description": "Settings: label of the field that adds a site."
+  },
+  "exceptLabel": {
+    "message": "Their subdomains count too. The toolbar still works.",
+    "description": "Settings, under Hide Clip on these sites."
+  },
+  "siteFull": {
+    "message": "This list is full. Remove a site to add another.",
+    "description": "Settings: the list of sites has reached its length limit."
+  },
+  "siteAdd": {
+    "message": "Add",
+    "description": "Settings: button that adds the typed site to the list."
+  },
+  "siteRemove": {
+    "message": "Remove $SITE$",
+    "description": "Settings: accessible name of the x button on a listed site.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "example.com"
+      }
+    }
+  },
+  "siteError": {
+    "message": "“$SITE$” is not a site address. Use one like example.com.",
+    "description": "Settings: names the first entry that is not a domain. What was typed stays in the field.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "not_a_site"
+      }
+    }
+  },
+  "quietOn": {
+    "message": "Off while Quiet mode is on.",
+    "description": "Settings, under Show Clip on hover: why it cannot be changed."
+  },
+  "hoverActive": {
+    "message": "Rest the pointer on a video to see Clip.",
+    "description": "Settings, under Show Clip on hover while it is on."
+  },
+  "hoverHint": {
+    "description": "Settings, under Show Clip on hover while it is off: what that means, and why Button position cannot be changed.",
+    "message": "Momentsnip isn’t looking for videos."
+  },
+  "sideLabel": {
+    "description": "Label or instruction in Momentsnip settings.",
+    "message": "Button position"
+  },
+  "sideLeft": {
+    "description": "Label or instruction in Momentsnip settings.",
+    "message": "Top left"
+  },
+  "sideRight": {
+    "description": "Label or instruction in Momentsnip settings.",
+    "message": "Top right"
+  },
+  "toolsTitle": {
+    "description": "Settings group: where clips go and the keyboard shortcut.",
+    "message": "Files and shortcuts"
+  },
+  "actionReload": {
+    "message": "Reload page",
+    "description": "Button beside a message that says the video changed: reloads the web page."
+  },
+  "savingNext": {
+    "message": "You can mark the next clip or close the bar. This one saves by itself.",
+    "description": "Clip bar, while a clip is being copied and another section can be marked."
+  },
+  "savingWait": {
+    "message": "Waiting its turn",
+    "description": "On the Save button: this clip waits for the one before it."
+  },
+  "stillSaving": {
+    "message": "Still saving. Click the Momentsnip button in the toolbar to see your clips.",
+    "description": "Clip bar: earlier clips of this page are still being saved. The list opens from the toolbar button."
+  },
+  "actionTitleBusy": {
+    "message": "Momentsnip · See your saves",
+    "description": "Tooltip of the toolbar button while the tab still has saves."
+  },
+  "queueSeconds": {
+    "message": "$S$ s",
+    "placeholders": {
+      "s": {
+        "content": "$1"
+      }
+    },
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueHead": {
+    "message": "Saving $N$ of $ALL$",
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      },
+      "all": {
+        "content": "$2"
+      }
+    },
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueHeadOne": {
+    "message": "Saving your clip",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueKeep": {
+    "message": "Keep this tab open.",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueLeft": {
+    "message": "About $TIME$ left.",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    },
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueNeedsOne": {
+    "message": "One clip needs you",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueNeeds": {
+    "message": "$N$ clips need you",
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    },
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueNeedsHint": {
+    "message": "Try again, or remove it.",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueDone": {
+    "message": "All saved",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueDoneHint": {
+    "message": "They're in Downloads. This closes by itself.",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueDoneStarted": {
+    "message": "Nothing left to copy",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueDoneStartedHint": {
+    "message": "Check Downloads. This closes by itself.",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueHeld": {
+    "message": "Check before you share",
+    "description": "The list of saves: heading over saved clips that hold footage from outside the range."
+  },
+  "queueHeldHint": {
+    "message": "The clip is saved. Read the note, then remove it from this list.",
+    "description": "The list of saves: under that heading."
+  },
+  "queueEmpty": {
+    "message": "Nothing waiting",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueEmptyHint": {
+    "message": "Save a clip while another one is saving and it lines up here.",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueGone": {
+    "message": "The page closed",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueGoneHint": {
+    "message": "Clips that were still waiting were not saved.",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueStopped": {
+    "message": "Stopped when the page closed",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueNext": {
+    "message": "Up next",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueWaiting": {
+    "message": "Waiting",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueSaved": {
+    "message": "Saved",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueStarted": {
+    "message": "Download started",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueNetwork": {
+    "message": "The connection dropped",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueRefused": {
+    "message": "The site refused to send it",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueFailed": {
+    "message": "Couldn't be saved",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueRemove": {
+    "message": "Remove $FILE$",
+    "placeholders": {
+      "file": {
+        "content": "$1"
+      }
+    },
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueCancel": {
+    "message": "Cancel $FILE$",
+    "placeholders": {
+      "file": {
+        "content": "$1"
+      }
+    },
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueClear": {
+    "message": "Cancel the rest",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueShow": {
+    "message": "Show in folder",
+    "description": "The list of saves under the toolbar button."
+  },
+  "queueClip": {
+    "message": "Clip another video",
+    "description": "The list of saves under the toolbar button."
+  },
+  "setAsideFailed": {
+    "message": "A clip couldn't be saved. Click the Momentsnip button in the toolbar to try it again.",
+    "description": "Clip bar: an earlier clip of this page failed. The list opens from the toolbar button."
+  },
+  "settingsAll": {
+    "message": "All settings",
+    "description": "On the back of the clip bar: a button that opens the whole page of settings."
+  },
+  "settingsDone": {
+    "message": "Done",
+    "description": "On the back of the clip bar: a button that turns it over again."
+  },
+  "firstSteps": {
+    "message": "Drag the two times, then Save clip.",
+    "description": "On the bar until a first clip was saved, before the line about rights."
+  },
+  "actionOpenPlayer": {
+    "message": "Open the player in its own tab",
+    "description": "Button: opens an embedded player as a page of its own."
+  },
+  "stopOtherPlayer": {
+    "message": "This player is from another site. Open it in its own tab and clip there, or turn on Work on all sites in settings.",
+    "description": "An embedded player the page may not look into, with a button that opens it."
+  },
+  "stopSealed": {
+    "message": "The page around this player doesn't let anything be saved here.",
+    "description": "A player in a frame that has no origin of its own."
   }
 }

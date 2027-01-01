@@ -9,31 +9,27 @@
  * The exported functions take their deps, so the demo page drives the same code
  * without extension APIs.
  */
-import { isBlockedHost, LIMITS, type ContentReplies, type StopReason, type ToContent, type ToWorker } from '../shared/contracts';
+import { isBlockedHost, isBlockedUrl, isHttpUrl, LIMITS, PAGE_ESC, type ContentReplies, type StopReason, type ToContent, type ToWorker } from '../shared/contracts';
 import { t } from '../shared/i18n';
 import { createClipBar } from '../ui/bar';
-import { createPill, GLASS, GLASS_SOLID, mountHost, type Pill } from '../ui/pill';
-import { currentController, openController, stopMessage } from './controller';
+import { above, createPill, GLASS_SOLID, mountHost, type Pill } from '../ui/pill';
+import { currentController, openController, stopState } from './controller';
 import { chromeDeps, type ControllerDeps } from './deps';
-import { findVideos, matchBySrc, trackRect } from './videos';
+import { allVideos, captureVideo, findVideos, matchBySrc, trackRect } from './videos';
 
 const GUARD = Symbol.for('momentsnip.picker');
 /** boot.js leaves the video whose Clip pill was clicked here: both run in this frame's one isolated world. */
 const CLICKED = Symbol.for('momentsnip.clicked');
-/** How long the "no video" sentence stays (DESIGN Â§4: 6 s default toast). */
+/** How long the "no video" sentence stays (DESIGN §4: 6 s default toast). */
 const NOTICE_MS = 6000;
 /** Let the live region exist empty for a moment, so screen readers announce the sentence. */
 const HINT_DELAY_MS = 100;
 
-/** Esc typed here belongs to the page (DESIGN Â§6: never from page inputs or dialogs). */
-const PAGE_ESC = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),dialog,[role=dialog],[role=alertdialog]';
-
 const HINT_CSS =
-  ':host{all:initial}.h{all:initial;display:block;margin:auto;width:fit-content;box-sizing:border-box;max-width:420px;padding:8px 14px;border-radius:6px;pointer-events:none;' +
-  `${GLASS};color:#faf9f4;` +
-  'font:500 13px/1.35 system-ui,sans-serif;box-shadow:0 8px 24px rgb(0 0 0/.45)}' +
-  `@media (prefers-reduced-transparency:reduce){.h{${GLASS_SOLID}}}` +
-  '@media (forced-colors:active){.h{border-color:ButtonText;background:Canvas;color:CanvasText}}';
+  '.h{margin:auto;width:fit-content;box-sizing:border-box;max-width:420px;padding:8px 14px;border-radius:6px;pointer-events:none;' +
+  `${GLASS_SOLID};color:#faf9f4;` +
+  'font:500 13px/1.35 system-ui,sans-serif;box-shadow:0 8px 24px #00000073}' +
+  '';
 
 /** Completes the current load reply on either readiness or cancellation. */
 let finishWait: (() => void) | undefined;
@@ -95,6 +91,30 @@ export function endPicking(): void {
 }
 
 /**
+ * Keep the picker inside clipping ancestors even during a scroll, before
+ * IntersectionObserver supplies the final bounds. Only explicit choices
+ * traverse parents, and only when their player actually moves.
+ */
+function visibleChoice(video: HTMLVideoElement, rect: DOMRectReadOnly): DOMRectReadOnly {
+  let { left, top, right, bottom } = rect;
+  let el: Element | null = video;
+  while ((el = above(el))) {
+    const style = getComputedStyle(el);
+    if (!style.overflow || style.overflow === 'visible' || style.display === 'contents') continue;
+    const box = el.getBoundingClientRect();
+    if (style.overflowX !== 'visible') {
+      left = Math.max(left, box.left);
+      right = Math.min(right, box.right);
+    }
+    if (style.overflowY !== 'visible') {
+      top = Math.max(top, box.top);
+      bottom = Math.min(bottom, box.bottom);
+    }
+  }
+  return new DOMRectReadOnly(left, top, Math.max(0, right-left), Math.max(0, bottom-top));
+}
+
+/**
  * One pill per video; choosing one opens the bar on it. Esc or a click elsewhere cancels.
  * `acrossFrames`: other frames show pills from the same activation, so a choice here ends theirs.
  */
@@ -125,28 +145,44 @@ function startPicking(
     releaseWhenIdle();
   };
   /** Ends picking here and, for pills from a tab-wide activation, in the other frames too. */
-  const end = (): void => {
-    if (cancelPicking !== cancel) return;
+  const end = (): boolean => {
+    if (cancelPicking !== cancel) return false;
     cancel();
     if (acrossFrames) notifyPickingEnded();
+    return true;
   };
   cancelPicking = cancel;
 
   const { first = 1, total = videos.length } = numbering ?? {};
+  const boxes = videos.map((v) => v.getBoundingClientRect());
   videos.forEach((video, i) => {
+    let placed: DOMRectReadOnly | null = null;
+    // Players stacked on one spot: each pill keeps its own place, one under the other.
+    const under = boxes.slice(0, i).filter((b) => Math.abs(b.left - boxes[i]!.left) < 60 && Math.abs(b.top - boxes[i]!.top) < 36).length * 36;
+    const put = (r: DOMRectReadOnly): void => pill.place(under ? new DOMRectReadOnly(r.x, r.y + under, r.width, r.height - under) : r);
+    const current = captureVideo(video);
     const pill = createPill({
       label: t('pillClip'),
       // Several identical "Clip this video" buttons could not be told apart, here or across frames.
       ariaLabel: t('pillClipAriaIndex', [String(first + i), String(total)]),
+      near: video,
       onClick: () => {
-        end();
-        if (video.isConnected) open(video, deps);
+        // A choice that was cancelled meanwhile opens nothing.
+        if (!end()) return;
+        // A page that is still settling moves its player a little under the pointer. One that moved by a pill's
+        // height or more is a feed that put another post there.
+        const now = video.getBoundingClientRect();
+        if (current() && placed && Math.hypot(now.left - placed.left, now.top - placed.top) < 28) open(video, deps);
       },
     });
     pills.push(pill);
     // End a stale numbered set if SPA navigation replaced one of its videos.
     // Let the registration return its teardown before ending the picker.
-    cleanups.push(trackRect(video, (rect) => video.isConnected ? pill.place(rect) : queueMicrotask(end)));
+    cleanups.push(trackRect(video, rect => {
+      if (!current()) return queueMicrotask(end);
+      placed = rect;
+      put(visibleChoice(video, rect));
+    }, put));
   });
   if (videos.length || win === win.top) cleanups.push(showHint(win, !videos.length));
 
@@ -162,7 +198,7 @@ function startPicking(
     const path = e.composedPath();
     if (!pills.some((p) => path.includes(p.el))) end();
   };
-  // Esc is consumed only while the picker is active (DESIGN Â§6).
+  // Esc is consumed only while the picker is active (DESIGN §6).
   const ac = new AbortController();
   const options = { capture: true, signal: ac.signal };
   // A disappearing choice invalidates the numbering. An unfinished frame
@@ -203,21 +239,27 @@ export function activatePicker(
   clicked?: HTMLVideoElement,
 ): ContentReplies['pc/activate'] {
   dismissNotice?.();
-  const { eligible, tooSmall } = findVideos(doc);
-  const byUrl = srcUrl ? matchBySrc(eligible, srcUrl) : [];
-  const match = clicked && eligible.includes(clicked) ? clicked : byUrl.length === 1 ? byUrl[0] : undefined;
+  const { eligible, tooSmall, covered } = findVideos(doc);
+  let byUrl = srcUrl ? matchBySrc(eligible, srcUrl) : [];
+  // Chrome's menu names the video under the pointer: that one was in front where it was clicked.
+  if (srcUrl && !byUrl.length) byUrl = matchBySrc(covered, srcUrl);
+  const match = clicked && [...eligible, ...covered].includes(clicked) ? clicked : byUrl.length === 1 ? byUrl[0] : undefined;
   // Several players of the one URL: only they get pills, and the user picks.
   const choices = byUrl.length > 1 ? byUrl : eligible;
   const bar = currentController();
   if (bar && bar.video.isConnected) {
-    // The user chose another video: switch, unless the open bar is busy saving or recording.
+    // The user chose another video: switch, unless the open bar is busy saving.
     if (match && match !== bar.video && !bar.busy) {
       cancelPicking?.();
       open(match, deps);
     } else bar.focus();
     return { videos: 1, tooSmall: 0 };
   }
-  if (match || (eligible.length === 1 && mode !== 'pills')) {
+  if (srcUrl && !match && choices === eligible && eligible.length) {
+    // The player the user pointed at is too small, or has left or changed file. Never open another in its place.
+    cancelPicking?.();
+    void showNoVideoNotice(doc, deps, matchBySrc(allVideos(doc), srcUrl).length, 'interrupted-player');
+  } else if (match || (eligible.length === 1 && mode !== 'pills')) {
     cancelPicking?.();
     open((match ?? eligible[0])!, deps);
   } else if (eligible.length > 0 || mode === 'pills') {
@@ -230,12 +272,19 @@ export function activatePicker(
 }
 
 /** A visible frame big enough to hold a clippable video, whose document this frame cannot reach. */
-function hasUnreachableVideoFrame(frames: HTMLIFrameElement[]): boolean {
-  return frames.some((f) => {
-    const r = f.getBoundingClientRect();
-    if (r.width < LIMITS.minVideoWidth || r.height < LIMITS.minVideoHeight) return false;
+function blockedPlayer(f: HTMLIFrameElement): boolean {
+  return bigEnough(f) && !f.hasAttribute('srcdoc') && isBlockedUrl(f.src);
+}
+
+function bigEnough(el: Element): boolean {
+  const r = el.getBoundingClientRect();
+  return r.width >= LIMITS.minVideoWidth && r.height >= LIMITS.minVideoHeight;
+}
+
+function unreachableVideoFrames(frames: HTMLIFrameElement[]): HTMLIFrameElement[] {
+  return frames.filter((f) => {
     try {
-      return !f.contentDocument;
+      return bigEnough(f) && !blockedPlayer(f) && !f.contentDocument;
     } catch {
       return true;
     }
@@ -248,14 +297,15 @@ function hasUnreachableVideoFrame(frames: HTMLIFrameElement[]): boolean {
  * suggesting all-sites access for a player in an inaccessible frame.
  * `tooSmall` is the worker's count over every frame.
  */
-export async function showNoVideoNotice(doc: Document, deps: ControllerDeps, tooSmall = 0, blocked = false): Promise<void> {
+export async function showNoVideoNotice(doc: Document, deps: ControllerDeps, tooSmall = 0, forced?: 'blocked-host' | 'interrupted-player'): Promise<void> {
   if (currentController()) return;
   dismissNotice?.();
   let reason: StopReason = 'no-video';
   const frames: HTMLIFrameElement[] = [];
-  if (blocked) reason = 'blocked-host';
+  let closed: HTMLIFrameElement[] = [];
+  if (forced && !tooSmall) reason = forced;
   else if (tooSmall > 0 || findVideos(doc, frames).tooSmall > 0) reason = 'too-small';
-  else if (hasUnreachableVideoFrame(frames)) {
+  else if ((closed = unreachableVideoFrames(frames)).length) {
     // Keep the listener until the reply. A newer activation cancels this notice.
     const pending = () => { dismissNotice = null; };
     dismissNotice = pending;
@@ -265,8 +315,15 @@ export async function showNoVideoNotice(doc: Document, deps: ControllerDeps, too
     // An activation or another notice came while the worker answered: this notice is out of date.
     if (currentController()) return releaseWhenIdle();
     if (!allSites) reason = 'needs-all-sites';
-  }
+  } else if (frames.some(blockedPlayer)) reason = 'blocked-player';
+  else if (allVideos(doc).some(v => {
+    const r = v.getBoundingClientRect();
+    return bigEnough(v) && (r.bottom <= 0 || r.right <= 0 || r.top >= innerHeight || r.left >= innerWidth) &&
+      v.duration > 0 && getComputedStyle(v).visibility !== 'hidden';
+  })) reason = 'offscreen';
   const win = doc.defaultView ?? window;
+  // A player may go full screen; an advertisement that fills as much room may not.
+  const player = reason === 'needs-all-sites' ? closed.find((f) => isHttpUrl(f.src) && (f.allowFullscreen || /fullscreen/.test(f.allow))) : undefined;
 
   const noop = () => {};
   const bar = createClipBar(
@@ -276,7 +333,9 @@ export async function showNoVideoNotice(doc: Document, deps: ControllerDeps, too
       range: { start: 0, end: 0 },
       playhead: 0,
       mode: 'fast',
-      state: { kind: 'stop', reason, message: stopMessage(reason) },
+      state: player
+        ? { kind: 'stop', reason, message: t('stopOtherPlayer'), actions: [{ id: 'open-player', label: t('actionOpenPlayer'), primary: true }] }
+        : stopState(reason),
       buffered: [],
       played: [],
       modeDetail: '',
@@ -290,32 +349,55 @@ export async function showNoVideoNotice(doc: Document, deps: ControllerDeps, too
       onSave: noop,
       onCancel: noop,
       onClose: () => dismiss(),
-      onAction: () => dismiss(),
+      onAction: (id) => {
+        if (player) win.open(player.src, '_blank', 'noopener');
+        // A page that shuts a player in keeps it from opening tabs too, so the worker opens this one.
+        else void chrome.runtime.sendMessage({ type: id === 'open-player' ? 'pc/open-player' : 'pc/open-settings' }).catch(() => {});
+        dismiss();
+      },
       onPlaySelection: noop,
       onHeight: noop,
     },
   );
-  // No video: an off-screen rect docks the bar to the bottom of the viewport (DESIGN Â§3, rule 3).
+  // No video: an off-screen rect docks the bar to the bottom of the viewport (DESIGN §3, rule 3).
   bar.place(new DOMRectReadOnly(0, win.innerHeight + 1, 0, 0), { width: win.innerWidth, height: win.innerHeight });
   // Hard stops stay on Close until dismissed. Only ordinary discovery notices time out.
-  const timer = blocked ? undefined : win.setTimeout(() => dismiss(), NOTICE_MS);
+  let timer: number | undefined;
+  const events = new AbortController();
   const dismiss = (): void => {
     if (dismissNotice !== dismiss) return;
     dismissNotice = null;
+    events.abort();
     win.clearTimeout(timer);
     bar.destroy();
     releaseWhenIdle();
   };
   dismissNotice = dismiss;
-  if (blocked) bar.focus();
+  if (reason !== 'no-video') return bar.focus();
+  let hovered = false, focused = false;
+  const arm = () => {
+    win.clearTimeout(timer);
+    if (!hovered && !focused) timer = win.setTimeout(dismiss, NOTICE_MS);
+  };
+  const opts = { signal: events.signal };
+  // The player was only late.
+  doc.addEventListener('loadeddata', dismiss, { ...opts, capture: true });
+  bar.el.addEventListener('pointerenter', () => { hovered = true; arm(); }, opts);
+  bar.el.addEventListener('pointerleave', () => { hovered = false; arm(); }, opts);
+  bar.el.addEventListener('focusin', () => { focused = true; arm(); }, opts);
+  bar.el.addEventListener('focusout', () => { focused = false; arm(); }, opts);
+  arm();
 }
 
 type Responder = (reply: ContentReplies[keyof ContentReplies]) => void;
 
-function takeClicked(): HTMLVideoElement | undefined {
+function takeClicked(): HTMLVideoElement | null | undefined {
   const g = globalThis as Record<symbol, unknown>;
   const v = g[CLICKED];
   delete g[CLICKED];
+  // Only boot.js can leave this closure in the extension's isolated world.
+  // A stale selection must never fall through to a different sole candidate.
+  if (typeof v === 'function') return v();
   return v instanceof HTMLVideoElement ? v : undefined;
 }
 
@@ -324,7 +406,7 @@ function onMessage(msg: unknown, sender: chrome.runtime.MessageSender, respond: 
   const m = msg as ToContent;
   // A disabled site must never offer player choices or suggest granting more access.
   if ((m.type === 'pc/activate' || m.type === 'pc/notice') && isBlockedHost(frameDeps().hostname())) {
-    void showNoVideoNotice(document, frameDeps(), 0, true);
+    void showNoVideoNotice(document, frameDeps(), 0, 'blocked-host');
     respond(m.type === 'pc/notice' ? { ok: true } : { videos: 0, tooSmall: 0 });
     return undefined;
   }
@@ -333,7 +415,8 @@ function onMessage(msg: unknown, sender: chrome.runtime.MessageSender, respond: 
       // A complete single document needs one shadow-root walk and no second worker round trip.
       // Keep exclusions on the normal refusal path and leave loading frames provisional.
       if (m.single && document.readyState === 'complete' && !isBlockedHost(frameDeps().hostname())) {
-        endPicking();
+        // A repeat activation over open pills: give focus back first, so the new one returns it there too.
+        cancelPicking?.();
         respond({ ...activatePicker(document, frameDeps()), handled: true });
         releaseWhenIdle();
         return undefined;
@@ -379,12 +462,19 @@ function onMessage(msg: unknown, sender: chrome.runtime.MessageSender, respond: 
       return true;
     }
     case 'pc/activate': {
-      const srcUrl = typeof m.srcUrl === 'string' ? m.srcUrl : undefined;
-      const mode = m.mode === 'open' || m.mode === 'pills' ? m.mode : undefined;
-      const numbering = Number.isInteger(m.first) && Number.isInteger(m.total) ? { first: m.first!, total: m.total! } : undefined;
+      const { srcUrl, mode } = m;
+      // Without numbers these do not fit, and the pills are numbered in this frame.
+      const numbering = { first: m.first!, total: m.total! };
       // Only an activation aimed at this frame (hover pill, right-click; no mode) takes the video boot.js
       // left; a tab-wide one leaves it.
-      respond(activatePicker(document, frameDeps(), srcUrl, mode, numbering, mode ? undefined : takeClicked()));
+      const clicked = mode ? undefined : takeClicked();
+      if (clicked === null) {
+        // The old player went away during injection. Do not switch targets
+        // or report an empty page when another player is already there.
+        const videos = allVideos(document).length;
+        if (videos) void showNoVideoNotice(document, frameDeps(), 0, 'interrupted-player');
+        respond({ videos, tooSmall: 0 });
+      } else respond(activatePicker(document, frameDeps(), srcUrl, mode, numbering, clicked));
       releaseWhenIdle();
       return undefined;
     }

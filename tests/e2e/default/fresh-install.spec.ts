@@ -1,7 +1,7 @@
 // REQUIREMENTS §10 check 1 (R6): a fresh default install injects nothing into pages it was never invoked on.
 import { expect, test } from '@playwright/test';
 import { startFixtureServer, type FixtureServer } from '../../fixtures/server.mjs';
-import { launchWithExtension, type ExtensionSession } from '../helpers/extension';
+import { activate, handles, launchWithExtension, saveButton, waitForBarKind, type ExtensionSession } from '../helpers/extension';
 import { momentsnipNodes } from '../helpers/bar';
 
 const PAGES = [
@@ -15,6 +15,7 @@ const PAGES = [
   'hostile-css.html',
   'iframe.html',
   'live.html',
+  'dash.html',
   'crossorigin-mp4.html',
 ];
 
@@ -76,4 +77,37 @@ test('opening ordinary pages without invoking Momentsnip adds nothing to them', 
 
   // Still nothing registered after all those navigations.
   expect(await session.worker.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).length)).toBe(0);
+});
+
+test('the first bar shows its controls and says what to do, until a clip was saved', async () => {
+  const fresh = await launchWithExtension('e2e', { firstUse: true });
+  try {
+    const page = await fresh.context.newPage();
+    await page.goto(`${server.url}/pages/mp4.html`);
+    await page.waitForFunction(() => (document.querySelector('video')?.readyState ?? 0) >= 1);
+    const resting = page.locator('momentsnip-bar section.bar.slim');
+    const steps = page.locator('momentsnip-bar .msg').filter({ hasText: 'Drag' });
+
+    await activate(fresh, page);
+    await waitForBarKind(page, 'ready', 30_000, true);
+    await expect(resting).toHaveCount(0);
+    await expect(steps).toBeVisible();
+    await expect(handles(page).first()).toBeVisible();
+
+    const download = page.waitForEvent('download');
+    await saveButton(page).click();
+    await (await download).delete();
+    await waitForBarKind(page, 'saved');
+    await expect(steps).toHaveCount(0);
+
+    // The next visit starts at rest.
+    await page.reload();
+    await page.waitForFunction(() => (document.querySelector('video')?.readyState ?? 0) >= 1);
+    await activate(fresh, page);
+    await waitForBarKind(page, 'ready', 30_000, true);
+    await expect(resting).toHaveCount(1);
+    await expect(steps).toHaveCount(0);
+  } finally {
+    await fresh.close();
+  }
 });

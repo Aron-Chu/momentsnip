@@ -16,6 +16,9 @@ export const CLOSE =
 export const CHEVRON =
   '<svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M2.5 6.5L5 4l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
+export const DOTS =
+  '<svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true"><path d="M2.5 7h.01M7 7h.01M11.5 7h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+
 /** A download the page handed to the browser: started, not confirmed (the neutral toast). */
 export const DOWN =
   '<svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true"><path d="M7 2v7M4 6.5l3 3 3-3M2.5 12h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -23,3 +26,11 @@ export const DOWN =
 /** A confirmed save (the green toast) and the checked quality. */
 export const CHECK =
   '<svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+/** Opens the settings page: a ring with eight teeth. */
+export const GEAR =
+  '<svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true"><path d="M7 3.5a3.5 3.5 0 1 0 .01 0M7 1v2M7 11v2M1 7h2M11 7h2M3 3l1 1M10 10l1 1M3 11l1-1M10 4l1-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
+/** The checkbox on a video: a ticket that is punched. Its look is in the styles. */
+export const TICKET =
+  '<svg viewBox="0 0 26 26" aria-hidden="true"><path class="tb" d="M6.4 2.4h13.2a4 4 0 0 1 4 4v4.7a1.95 1.95 0 0 0 0 3.8v4.7a4 4 0 0 1-4 4H6.4a4 4 0 0 1-4-4v-4.7a1.95 1.95 0 0 0 0-3.8V6.4a4 4 0 0 1 4-4Z"/><path class="tt" pathLength="1" d="M8 13.3l3.4 3.4 6.8-7.3"/></svg>';

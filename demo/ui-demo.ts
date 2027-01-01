@@ -7,7 +7,7 @@
 import type { BarAction, BarCallbacks, BarModel, BarState, ClipBar, ClipRange, TimeSpan } from '../src/shared/contracts';
 import { LIMITS } from '../src/shared/contracts';
 import { t } from '../src/shared/i18n';
-import { defaultRange, formatDuration } from '../src/shared/time';
+import { defaultRange } from '../src/shared/time';
 import { createClipBar } from '../src/ui/bar';
 import { createPill, type Pill } from '../src/ui/pill';
 
@@ -17,7 +17,7 @@ interface SeekTarget {
 }
 
 /**
- * One seek in flight (mockup C): while the element is still seeking only the
+ * One seek in flight: while the element is still seeking only the
  * latest wanted time is kept, and it is applied on `seeked`. The bar itself
  * never seeks; the controller has its own fuller queue.
  */
@@ -50,7 +50,7 @@ let pill: Pill | null = null;
 let range: ClipRange = { start: 0, end: 30 };
 let long = false;
 let marks = false;
-let mode: 'mp4' | 'hls' | 'record' = 'mp4';
+let mode: 'mp4' | 'hls' | 'none' = 'mp4';
 let height: number | null = null;
 let job = 0;
 let stopAt: number | null = null;
@@ -77,17 +77,7 @@ function marksFor(): BarModel['marks'] {
 }
 
 function modeFields(): Pick<BarModel, 'mode' | 'modeDetail' | 'heights' | 'height' | 'maxClip'> {
-  const len = range.end - range.start;
-  if (mode === 'record') {
-    return {
-      mode: 'record',
-      // The controller localizes this; the harness only shows its shape.
-      modeDetail: `${formatDuration(len)} takes ${formatDuration(len)}`,
-      heights: [],
-      height: null,
-      maxClip: LIMITS.maxRecordClip,
-    };
-  }
+  if (mode === 'none') return { mode: 'none', modeDetail: '', heights: [], height: null, maxClip: LIMITS.maxFastClip };
   if (mode === 'hls') {
     return {
       mode: 'fast',
@@ -126,7 +116,6 @@ const callbacks: BarCallbacks & { onSeek(time: number): void } = {
     range = r;
     seekTo(edge === 'end' ? r.end : r.start);
     say(`onRangeChange ${r.start}-${r.end} ${edge} ${phase}`);
-    if (phase === 'commit' && mode === 'record') bar?.update({ modeDetail: modeFields().modeDetail });
   },
   onSave() {
     count('onSave');
@@ -144,10 +133,7 @@ const callbacks: BarCallbacks & { onSeek(time: number): void } = {
   onAction(id) {
     count('onAction');
     say(`onAction ${id}`);
-    if (id === 'record-instead') {
-      mode = 'record';
-      bar?.update({ ...modeFields(), state: { kind: 'ready' } });
-    } else if (id === 'retry') startFakeSave();
+    if (id === 'retry') startFakeSave();
     else bar?.update({ state: { kind: 'ready' } });
   },
   onPlaySelection() {
@@ -176,15 +162,14 @@ const callbacks: BarCallbacks & { onSeek(time: number): void } = {
 /** HARNESS ONLY: fake progress so the saving state can be judged. The product uses real engine progress. */
 function startFakeSave(): void {
   clearInterval(job);
-  const kind = mode === 'record' ? 'recording' : 'saving';
   let f = 0;
-  bar?.update({ state: { kind, fraction: 0 } });
+  bar?.update({ state: { kind: 'saving', fraction: 0 } });
   job = window.setInterval(() => {
     f = Math.min(1, f + 0.04);
     if (f >= 1) {
       clearInterval(job);
       bar?.update({ state: savedState() });
-    } else bar?.update({ state: { kind, fraction: f } });
+    } else bar?.update({ state: { kind: 'saving', fraction: f } });
   }, 120);
 }
 
@@ -256,13 +241,12 @@ new ResizeObserver(queuePlace).observe(video);
 const stateFor: Record<string, () => BarState> = {
   ready: () => ({ kind: 'ready' }),
   saving: () => ({ kind: 'saving', fraction: 0.42 }),
-  recording: () => ({ kind: 'recording', fraction: 0.4 }),
   saved: savedState,
   notice: () => ({
     kind: 'notice',
     tone: 'warn',
-    message: t('noticeCors'),
-    actions: [{ id: 'record-instead', label: t('actionRecordInstead'), primary: true }],
+    message: t('noticeCorsAllSitesOnly'),
+    actions: [{ id: 'open-settings', label: t('actionSettings'), primary: true }],
   }),
   error: () => ({
     kind: 'notice',
@@ -301,7 +285,7 @@ function force(f: string, btn?: HTMLElement): void {
   }
   if (!bar) open();
   clearInterval(job);
-  if (f === 'mp4' || f === 'hls' || f === 'record') {
+  if (f === 'mp4' || f === 'hls' || f === 'none') {
     mode = f;
     return bar!.update({ ...modeFields(), state: { kind: 'ready' } });
   }
@@ -334,7 +318,7 @@ document.querySelector('.strip')!.addEventListener('click', (e) => {
   if (b.dataset.f) force(b.dataset.f, b);
 });
 
-// For tests/ui/shoot-ui.mjs.
+// For trying the bar from the console.
 Object.assign(window, {
   __h: {
     open,

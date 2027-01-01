@@ -19,22 +19,21 @@ export interface ParsedHls extends HlsProbe {
   firstSequence: number;
   /** Every segment boundary of a media playlist (not thinned), from 0 at the first listed segment. */
   bounds: number[];
+  /** Where one recording is joined to the next (EXT-X-DISCONTINUITY), usually around an ad: seconds, never 0. */
+  joins: number[];
+  /** Playlists a master lists that are not a whole video: audio, subtitle and I-frame renditions. */
+  parts: string[];
+  /** The last two things it lists: of a media playlist, its newest segments. */
+  tail: string[];
+  /** How lately the page asked for something this playlist lists: its last place in `seen` (oldest first), or -1. */
+  uses(seen: readonly string[]): number;
 }
-
-// KEYFORMATs that name a DRM system: FairPlay, Widevine, PlayReady.
-const DRM_KEYFORMAT = [
-  'com.apple.streamingkeydelivery',
-  'urn:uuid:94ce86fb-07ff-4f43-adb8-93d2fa968ca2',
-  'urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed',
-  'com.widevine',
-  'com.microsoft.playready',
-  'urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95',
-];
 
 /** Parses `A=1,B="x,y",C=0x0F` into a map with upper-cased keys. */
 export function parseAttributes(list: string): Map<string, string> {
   const out = new Map<string, string>();
-  const re = /\s*([A-Za-z0-9-]+)\s*=\s*("[^"]*"|[^,]*)\s*,?/g;
+  // A name is only tried from its first letter: on a long line without "=" every other start would read it all again.
+  const re = /(?<![A-Za-z0-9-])([A-Za-z0-9-]+)\s*=\s*("[^"]*"|[^,]*)\s*,?/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(list)) !== null) {
     if (m[0] === '') break;
@@ -44,12 +43,9 @@ export function parseAttributes(list: string): Map<string, string> {
   return out;
 }
 
-function keyIsProtected(attrs: Map<string, string>): boolean {
-  const method = (attrs.get('METHOD') ?? '').toUpperCase();
-  const format = (attrs.get('KEYFORMAT') ?? '').toLowerCase();
-  if (format && DRM_KEYFORMAT.some((d) => format.startsWith(d))) return true;
-  // Anything but clear or plain AES-128 (SAMPLE-AES, SAMPLE-AES-CTR, ISO-23001-7, a missing METHOD) counts as protected.
-  return method !== 'NONE' && method !== 'AES-128';
+/** True when a key tag's attributes mean the media is encrypted: any METHOD but NONE, or none given. */
+export function keyIsProtected(attrs: Map<string, string>): boolean {
+  return (attrs.get('METHOD') ?? '').toUpperCase() !== 'NONE';
 }
 
 function resolve(uri: string, baseUrl: string): string {
@@ -88,7 +84,10 @@ export function parseHls(text: string, baseUrl: string): ParsedHls {
   let total = 0;
   const heights = new Set<number>();
   const variants: HlsVariant[] = [];
+  const parts: string[] = [];
+  const uris: string[] = [];
   const boundaries: number[] = [0];
+  const joins: number[] = [];
 
   for (const line of lines) {
     if (line === '') continue;
@@ -105,6 +104,13 @@ export function parseHls(text: string, baseUrl: string): ParsedHls {
           pendingVariant = { height: res ? Number(res[2]) : 0, bandwidth: Number(attrs.get('BANDWIDTH')) || 0 };
           break;
         }
+        case '#EXT-X-MEDIA':
+        case '#EXT-X-I-FRAME-STREAM-INF': {
+          const attrs = parseAttributes(value);
+          const uri = attrs.get('URI');
+          if (uri && attrs.get('TYPE') !== 'VIDEO') parts.push(resolve(uri, baseUrl));
+          break;
+        }
         case '#EXT-X-KEY':
         case '#EXT-X-SESSION-KEY':
           if (keyIsProtected(parseAttributes(value))) isProtected = true;
@@ -118,6 +124,9 @@ export function parseHls(text: string, baseUrl: string): ParsedHls {
         case '#EXT-X-MEDIA-SEQUENCE':
           firstSequence = parseInt(value, 10) || 0;
           break;
+        case '#EXT-X-DISCONTINUITY':
+          if (total) joins.push(total);
+          break;
         case '#EXTINF': {
           const d = parseFloat(value);
           pendingDuration = Number.isFinite(d) && d >= 0 ? d : 0;
@@ -127,6 +136,7 @@ export function parseHls(text: string, baseUrl: string): ParsedHls {
       continue;
     }
     // A URI line.
+    uris.push(line);
     if (pendingVariant) {
       variants.push({ url: resolve(line, baseUrl), ...pendingVariant });
       pendingVariant = null;
@@ -152,6 +162,14 @@ export function parseHls(text: string, baseUrl: string): ParsedHls {
     variants,
     firstSequence,
     bounds: media ? boundaries : [],
+    joins,
+    parts,
+    tail: uris.slice(-2).map((u) => resolve(u, baseUrl)),
+    // Resolved only when asked: a day-long playlist lists 43 200.
+    uses(seen) {
+      const own = new Set(uris.map((u) => resolve(u, baseUrl)));
+      return seen.findLastIndex((u) => own.has(u));
+    },
   };
 }
 
@@ -181,7 +199,8 @@ function isCrossOrigin(url: string): boolean {
 
 const tooLarge = (): ClipError => new ClipError('too-large', 'playlist larger than 2 MB');
 
-async function readCapped(res: Response): Promise<string> {
+/** The text of a playlist or manifest, up to MAX_PLAYLIST_BYTES. */
+export async function readCapped(res: Response): Promise<string> {
   const declared = Number(res.headers.get('content-length') ?? NaN);
   if (Number.isFinite(declared) && declared > MAX_PLAYLIST_BYTES) {
     void res.body?.cancel().catch(() => undefined);
@@ -193,25 +212,19 @@ async function readCapped(res: Response): Promise<string> {
     return text;
   }
   const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const decoder = new TextDecoder();
+  let text = '';
   let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) break;
+    if (done) return text + decoder.decode();
     size += value.byteLength;
     if (size > MAX_PLAYLIST_BYTES) {
       await reader.cancel().catch(() => undefined);
       throw tooLarge();
     }
-    chunks.push(value);
+    text += decoder.decode(value, { stream: true });
   }
-  const all = new Uint8Array(size);
-  let at = 0;
-  for (const c of chunks) {
-    all.set(c, at);
-    at += c.byteLength;
-  }
-  return new TextDecoder().decode(all);
 }
 
 async function fetchPlaylist(
@@ -219,21 +232,17 @@ async function fetchPlaylist(
   fetchFn: typeof fetch,
   signal?: AbortSignal,
 ): Promise<{ text: string; finalUrl: string }> {
-  let res: Response;
+  let res: Response | undefined;
   try {
     // Default credentials mode, like the page's own player for same-origin playlists.
     res = await fetchFn(url, signal ? { signal } : {});
-  } catch (err) {
-    if (signal?.aborted || (err as { name?: string } | null)?.name === 'AbortError') throw new ClipError('cancelled');
-    if (err instanceof TypeError && isCrossOrigin(url)) throw new ClipError('cors', err.message);
-    throw new ClipError('network', err instanceof Error ? err.message : String(err));
-  }
-  if (!res.ok) throw new ClipError('network', `HTTP ${res.status}`);
-  try {
+    if (!res.ok) throw new ClipError('network', `HTTP ${res.status}`);
     return { text: await readCapped(res), finalUrl: res.url || url };
   } catch (err) {
     if (err instanceof ClipError) throw err;
-    if (signal?.aborted) throw new ClipError('cancelled');
+    if (signal?.aborted || (err as { name?: string } | null)?.name === 'AbortError') throw new ClipError('cancelled');
+    // No answer at all: the page may not read that server. One that breaks off later is the network's doing.
+    if (!res && err instanceof TypeError && isCrossOrigin(url)) throw new ClipError('cors', err.message);
     throw new ClipError('network', err instanceof Error ? err.message : String(err));
   }
 }
@@ -253,10 +262,26 @@ export function pickVariant(variants: readonly HlsVariant[], maxHeight?: number)
   return best;
 }
 
+/** Fetches and parses one playlist, resolving its URIs against where it was finally served from. */
+async function readOne(url: string, fetchFn: typeof fetch, signal?: AbortSignal): Promise<ParsedHls> {
+  const r = await fetchPlaylist(url, fetchFn, signal);
+  return parseHls(r.text, r.finalUrl);
+}
+
+/** One playlist, a master with what the variant the engine would copy for `maxHeight` says. */
+export async function readHls(url: string, fetchFn: typeof fetch, signal?: AbortSignal, maxHeight?: number): Promise<ParsedHls> {
+  const p = await readOne(url, fetchFn, signal);
+  const variant = pickVariant(p.variants, maxHeight);
+  // A protected master is a DRM stop whatever its variants say, or whether they load at all.
+  if (!variant || p.protected) return p;
+  const { live, protected: locked, segments, bounds, joins, tail, duration, firstSequence, endSequence, uses } = await readOne(variant.url, fetchFn, signal);
+  return { ...p, live, protected: locked, segments, bounds, joins, tail, duration, firstSequence, endSequence, uses: (seen) => Math.max(p.uses(seen), uses(seen)) };
+}
+
 /**
  * Fetches a playlist and, for a master, the media playlist of the variant the engine would copy
  * for `maxHeight` (omit for the best), to learn heights, liveness, segment boundaries, duration
- * and whether any key tag means DRM. Live times line up only with that variant's playlist.
+ * and whether any key tag means encrypted media. Live times line up only with that variant's playlist.
  */
 export async function probeHls(
   url: string,
@@ -264,20 +289,6 @@ export async function probeHls(
   signal?: AbortSignal,
   maxHeight?: number,
 ): Promise<HlsProbe> {
-  const top = await fetchPlaylist(url, fetchFn, signal);
-  const { variants, firstSequence, bounds, ...probe } = parseHls(top.text, top.finalUrl);
-  const variant = pickVariant(variants, maxHeight);
-  // A protected master is a DRM stop whatever its variants say, or whether they load at all.
-  if (!probe.isMaster || !variant || probe.protected) return probe;
-  const media = await fetchPlaylist(variant.url, fetchFn, signal);
-  const m = parseHls(media.text, media.finalUrl);
-  return {
-    isMaster: true,
-    live: m.live,
-    heights: probe.heights,
-    protected: m.protected,
-    segments: m.segments,
-    duration: m.duration,
-    endSequence: m.endSequence,
-  };
+  const { variants, firstSequence, bounds, joins, parts, tail, uses, ...probe } = await readHls(url, fetchFn, signal, maxHeight);
+  return probe;
 }

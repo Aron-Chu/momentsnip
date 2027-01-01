@@ -2,73 +2,148 @@
 <html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
-<meta name="color-scheme" content="dark light">
-<title>Momentsnip settings</title>
+<title data-i="popupTitle"></title>
 <link rel="icon" href="../icons/icon-48.png">
 <link rel="stylesheet" href="popup.css">
+<link rel="stylesheet" href="bar.css">
 <script src="popup.js" defer></script>
 </head>
 <body>
-<main class="pp">
-  <header class="pp-head">
-    <img class="pp-mark" src="../icons/icon-48.png" width="28" height="28" alt="">
-    <h1 id="title" class="pp-title"></h1>
+<main>
+  <header>
+    <img src="../icons/icon-48.png" width="36" height="36" alt="">
+    <h1 data-i="popupTitle" id="title"></h1>
+    <a data-i="menuHome" id="go-home" target="_blank" rel="noreferrer"></a>
   </header>
-
-  <section class="pp-top">
-    <p id="status" class="pp-status" role="status" aria-live="polite"></p>
-  </section>
-
-  <section class="pp-card">
-    <div class="pp-group">
-      <div class="pp-row">
-        <label id="all-label" class="pp-label" for="all"></label>
-        <button id="all" class="pp-switch" type="button" role="switch" aria-checked="false"
-                aria-labelledby="all-label" aria-describedby="all-summary all-hint all-msg"><span class="pp-knob"></span></button>
-      </div>
-      <p id="all-summary" class="pp-hint"></p>
-      <details class="pp-access">
-        <summary id="access-label"></summary>
-        <p id="all-hint" class="pp-hint"></p>
-      </details>
-      <p id="all-msg" class="pp-msg" aria-live="polite"></p>
+  <div class="tip">
+    <p><b data-i id="howTitle"></b> <span data-i id="popupStatusOnClick"></span></p>
+    <p class="pp-go"><a data-i="guideLink" id="go-guide" target="_blank" rel="noreferrer"></a><a data-i="limitsLink" id="go-limits" target="_blank" rel="noreferrer"></a></p>
+  </div>
+  <p id="viewMsg" role="status"></p>
+  <!-- One topic a row: what it is on the left, what changes it on the right. -->
+  <section>
+    <div>
+      <h2 data-i id="whereTitle"></h2>
+      <p data-i id="firstClip"></p>
     </div>
-    <!-- handoff -->
-    <div class="pp-group">
-      <div class="pp-row">
-        <h2 id="make-title" class="pp-label"></h2>
-        <div class="pp-links">
-          <button id="make-clear" class="pp-link" type="button" hidden></button>
-          <button id="make-edit" class="pp-link" type="button" aria-expanded="false" aria-controls="make-form"></button>
-        </div>
+    <div>
+      <div class="row">
+        <label data-i="popupAllSites" for="all"></label>
+        <button id="all" class="pp-switch" role="switch" aria-checked="false" aria-describedby="all-msg all-summary all-hint"></button>
       </div>
-      <p id="make-dest" class="pp-hint"></p>
-      <div id="make-form" class="pp-form" hidden>
-        <label id="url-label" class="pp-label" for="url"></label>
+      <p id="all-msg" role="status"></p>
+      <p id="all-summary"></p>
+      <details id="details" open><summary data-i id="grantAsk"></summary><p id="all-hint"></p></details>
+      <div class="view" hidden>
+      <div id="passive" hidden>
+        <div class="row">
+          <label data-i="hoverLabel" for="hover"></label>
+          <span role="status"></span>
+          <input type="checkbox" id="hover" class="pp-switch" role="switch" aria-describedby="hoverHint">
+        </div>
+        <p id="hoverHint"></p>
+        <div class="row">
+          <label data-i="sideLabel" for="side"></label>
+          <span role="status"></span>
+          <select id="side" aria-describedby="hoverHint"><option data-i id="sideLeft" value="left"></option><option data-i id="sideRight" value="right"></option></select>
+        </div>
+        <div class="row">
+          <label data-i id="exceptTitle" for="except"></label>
+        </div>
+        <p data-i id="exceptLabel"></p>
+        <div class="row">
+          <input id="except" spellcheck="false" autocomplete="off" placeholder="example.com" aria-describedby="siteMsg exceptLabel">
+          <button data-i id="siteAdd" class="pp-act"></button>
+        </div>
+        <p id="siteMsg" role="status"></p>
+        <ul id="sites"></ul>
+      </div>
+      <div class="row">
+        <label data-i="quietLabel" for="quiet"></label>
+        <span role="status"></span>
+        <input type="checkbox" id="quiet" class="pp-switch" role="switch" aria-describedby="quietHint">
+      </div>
+      <p data-i id="quietHint"></p>
+      </div>
+    </div>
+  </section>
+  <section class="view" hidden>
+    <div>
+      <h2 data-i id="viewTitle"></h2>
+      <p data-i id="howBody"></p>
+    </div>
+    <div>
+      <!-- A picture of the bar. bar.css changes it with the three controls under it. -->
+      <div id="live" aria-hidden="true"><div>
+        <div class="dock"><i></i><span><b>0:04</b><b>0:19</b><i></i></span><i></i><i></i><em data-i="barSave"></em></div>
+        <div class="tools"><div><span data-i="barWholeVideo"></span><span data-i="barPlaySelection"></span><span data-i="previewFrames"></span></div></div>
+      </div></div>
+      <div class="row">
+        <label data-i="viewSize" for="width"></label>
+        <span role="status"></span>
+        <select id="width"><option data-i id="barFit" value="0"></option><option value="480">480 px</option><option value="640">640 px</option><option value="800">800 px</option><option value="960">960 px</option></select>
+      </div>
+      <div class="row">
+        <label data-i="viewMode" for="detail"></label>
+        <span role="status"></span>
+        <input type="checkbox" id="detail" class="pp-switch" role="switch">
+      </div>
+      <div class="row">
+        <label data-i="mascotLabel" for="mascot"></label>
+        <span role="status"></span>
+        <input type="checkbox" id="mascot" class="pp-switch" role="switch">
+      </div>
+    </div>
+  </section>
+  <section>
+    <div>
+      <h2 data-i id="toolsTitle"></h2>
+      <p data-i id="popupFilesHint"></p>
+    </div>
+    <div>
+      <button data-i="popupDownloads" id="downloads" class="row"></button>
+      <button data-i="popupShortcut" id="shortcut" class="row"></button>
+      <p id="tools-msg" role="status"></p>
+    </div>
+  </section>
+  <!-- What the Windows app adds. The page behind the link says if it is out, so these words need no new version. -->
+  <section>
+    <div>
+      <h2>Momentsnip Desktop</h2>
+      <p data-i id="appAbout"></p>
+    </div>
+    <div class="pp-go"><a data-i="appLink" id="go-desktop" target="_blank" rel="noreferrer"></a></div>
+  </section>
+  <!-- handoff -->
+  <section>
+    <div>
+      <h2 id="make-title"></h2>
+      <p id="make-dest"></p>
+    </div>
+    <div>
+      <div class="pp-links">
+        <button id="make-clear" class="pp-link" type="button" hidden></button>
+        <button id="make-edit" class="pp-link" type="button" aria-expanded="false" aria-controls="make-form"></button>
+      </div>
+      <div id="make-form" hidden>
+        <label id="url-label" for="url"></label>
         <input id="url" class="pp-input" type="url" inputmode="url" spellcheck="false" autocomplete="off"
                aria-describedby="url-hint url-msg">
-        <p id="url-hint" class="pp-hint"></p>
+        <p id="url-hint"></p>
       </div>
-      <p id="url-msg" class="pp-msg" aria-live="polite"></p>
+      <p id="url-msg" aria-live="polite"></p>
     </div>
-    <!-- /handoff -->
   </section>
-
-  <div class="pp-quiet">
-    <button type="button" id="downloads" aria-describedby="files-hint"></button>
-    <p id="files-hint" class="pp-hint" role="status"></p>
-    <button type="button" id="shortcut"></button>
-    <p role="status" id="shortcut-msg"></p>
-  </div>
-
-  <footer class="pp-foot">
-    <p id="rights"></p>
-    <p id="privacy"></p>
-    <p class="pp-go">
-      <a id="go-help" target="_blank" rel="noreferrer"></a>
-      <a id="go-privacy" target="_blank" rel="noreferrer"></a>
-      <a id="go-report" target="_blank" rel="noreferrer"></a>
-    </p>
+  <!-- /handoff -->
+  <footer>
+    <div>
+      <p data-i id="rightsLine"></p><p data-i id="privacyLine"></p>
+    </div>
+    <div class="pp-go">
+      <a data-i="popupLinkHelp" id="go-help" target="_blank" rel="noreferrer"></a>
+      <a data-i="popupLinkPrivacy" id="go-privacy" target="_blank" rel="noreferrer"></a>
+      <a data-i="popupLinkReport" id="go-report" target="_blank" rel="noreferrer"></a>
+    </div>
   </footer>
 </main>
 </body>

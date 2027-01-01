@@ -1,16 +1,17 @@
 // Engine tests in node: clipSection against ffmpeg fixtures served over loopback.
 // Checks the decoded duration (ffmpeg honors the MP4 edit list) and requirement R1 via the server's request log.
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { basename, dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { ALL_FORMATS, BlobSource, Input, UrlSource } from 'mediabunny';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ALL_FORMATS, BlobSource, HLS_FORMATS, EncodedPacketSink, Input, UrlSource, type InputVideoTrack } from 'mediabunny';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClipError, ENGINE_MSG, type ClipErrorCode, type EngineRequest } from '../../src/shared/contracts';
+import { probeDash } from '../../src/detect/dash';
 import { probeHls } from '../../src/detect/hls-probe';
-import { BlobSink, clipSection, endTracksAt, hasProtectedKey, MAX_RANGE_BYTES, readOnDemand, type ClipSectionOptions } from '../../src/engine/clip';
+import { BlobSink, clipSection, encodingFor, endTracksAt, hasProtectedKey, mediaOffset, MAX_ENCODE_SECONDS, MAX_RANGE_BYTES, openFrames, readOnDemand, type ClipSectionOptions } from '../../src/engine/clip';
 import { editsLength, movieTiming } from './mp4-tracks';
 
 interface LoggedRequest {
@@ -121,7 +122,8 @@ const crossOriginFetch: typeof fetch = async (input, init) => {
  * file is written only after ffmpeg exits), and when the output itself was removed.
  */
 async function generate(name: string, args: string[]): Promise<string> {
-  const file = join(GEN, name);
+  // FFmpeg resolves relative fMP4 init paths against the last forward slash on Windows.
+  const file = join(GEN, name).replaceAll('\\', '/');
   const keyFile = file + '.key';
   const key = JSON.stringify([fixtureStamp, args]);
   await mkdir(dirname(file), { recursive: true });
@@ -233,6 +235,12 @@ async function clipToFile(name: string, req: EngineRequest, opts?: ClipSectionOp
 
 const FRAME = 1 / 30;
 /**
+ * Players of HLS in MP4 parts show the media's own clock, and ffmpeg's parts start their picture two frames after 0
+ * (the B-frame delay), so the player's time is two frames ahead of the source's. Compared by hand
+ * with a real player: hls.js 1.6.16 and 1.7.4 show the same.
+ */
+const FMP4_LATE = 2;
+/**
  * How far Mediabunny's duration of a copied clip may run past its range. It counts to the end of the last frame in
  * the file, and a copy keeps the reference frames the last wanted frames need, hidden by the edit list. x264's
  * veryfast preset puts up to three B-frames between references, so those can end three frame times late; which
@@ -243,19 +251,48 @@ const PAST_END = 3 * FRAME + 0.001;
 /**
  * Frame-exact: a player shows exactly the source frames in [START, end), the first and the last
  * wanted frame included, with nothing skipped or added. Also decodes cleanly in ffmpeg, Mediabunny
- * reads it back, and audio and video start together.
+ * reads it back, and audio and video start together. `late`: frames after 0 at which a player shows the first one.
  */
-async function expectExactClip(file: string, blob: Blob, end = END): Promise<void> {
+async function expectExactClip(file: string, blob: Blob, end = END, late = 0): Promise<void> {
   const { frames, types, starts, errors } = await inspect(file);
   expect(types).toContain('video');
   expect(types).toContain('audio');
   expect(errors).toBe('');
   const wanted = Math.round((end - START) * 30);
   expect(frames).toBe(wanted);
-  expect(await lib.frameCheck(file, SOURCE, START, end, 30)).toMatchObject({ frames: wanted, startErr: 0, endErr: 0, gaps: 0 });
+  expect(await lib.frameCheck(file, SOURCE, START - late / 30, end - late / 30, 30)).toMatchObject({ frames: wanted, startErr: 0, endErr: 0, gaps: 0 });
   expect(Math.max(...starts) - Math.min(...starts)).toBeLessThanOrEqual(FRAME);
   expect(Math.abs((await reread(blob)) - (end - START))).toBeLessThanOrEqual(PAST_END);
 }
+
+describe('a file that was swapped under its address', () => {
+  /** Answers every request for `from` with the file at `to`, as a site does that puts another one there. */
+  const swapped = (from: string, to: string): typeof fetch => (input, init) => fetch(String(input) === from ? to : input, init);
+
+  it('is refused before anything is saved: other bytes, the same length, or only another sound', async () => {
+    const address = urlOf(server, 'faststart.mp4');
+    const redub = join(GEN, `redub-${fixtureStamp.slice(0, 8)}.mp4`);
+    if (!(await stat(redub).catch(() => null))) {
+      await run('ffmpeg', ['-v', 'error', '-y', '-i', join(MEDIA, 'faststart.mp4'), '-c:v', 'copy', '-c:a', 'aac', '-af', 'volume=0.5', '-movflags', '+faststart', redub]);
+    }
+    for (const reader of [address, urlOf(server, 'moov-end.mp4')]) {
+      // Bytes 0 to the end of the index, as the bar reads them when it opens.
+      const marks = await openFrames({ url: reader, kind: 'mp4' }).marks!();
+      expect(marks.size).toBe((await stat(join(MEDIA, basename(reader)))).size);
+      const req: EngineRequest = { url: reader, kind: 'mp4', start: 10, end: 14 };
+      const other = reader === address ? urlOf(server, 'moov-end.mp4') : address;
+      const same = await clipSection(req, { marks });
+      expect(same.blob.size).toBeGreaterThan(0);
+      expect(marks.met).toBe(true);
+      for (const now of [other, genUrlOf(server, basename(redub)), urlOf(server, 'short.mp4')]) {
+        for (const size of [marks.size, undefined]) {
+          await expect(clipSection(req, { marks: { ...marks, size }, fetchFn: swapped(reader, now) }))
+            .rejects.toMatchObject({ code: 'unsupported', message: ENGINE_MSG.changed });
+        }
+      }
+    }
+  });
+});
 
 describe('fixtures', () => {
   // The frame-exact checks assume both tracks of each MP4 start at 0. ffmpeg versions have moved the video
@@ -316,7 +353,85 @@ it('preserves the decoded VFR picture and sound across a non-keyframe cut', asyn
   for (const bin of loud) expect((bin >= 99 && bin <= 110) || (bin >= 499 && bin <= 510), `audio bin ${bin}`).toBe(true);
 });
 
+it('saves a video-only HLS master, as Reddit serves them, with exactly the chosen frames', async () => {
+  const url = 'https://v.redd.it/abc/HLSPlaylist.m3u8?f=hd';
+  const source = await generate('silent-reddit.mp4', [
+    '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=30:duration=12',
+    '-c:v', 'libx264', '-threads', '2', '-g', '120', '-bf', '0', '-sc_threshold', '0',
+  ]);
+  await generate('silent-reddit/video.m3u8', [
+    '-i', source, '-c', 'copy', '-f', 'hls', '-hls_playlist_type', 'vod', '-hls_time', '4',
+    '-hls_segment_type', 'fmp4', '-hls_flags', 'single_file',
+  ]);
+  const req = {url, kind:'hls', start:4.25, end:9.55} as const;
+  const video = genUrlOf(server, 'silent-reddit/video.m3u8');
+  const fetchFn: typeof fetch = async (input, init) => String(input) === url
+    ? new Response(`#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=200000,RESOLUTION=160x90,CODECS="avc1.4d401f"\n${video}\n`)
+    : fetch(input, init);
+  const {file, result} = await clipToFile('reddit-silent-cut', req, {fetchFn});
+  expect(result.info.audioCodec).toBeNull();
+  expect(await lib.frameHashes(file)).toEqual((await lib.frameHashes(source)).slice(128,287));
+});
+
+describe('clipSection: fractional movie tail', () => {
+  // A player may report the AAC end as the movie end. Check both a true audio-only
+  // tail and a video continuing through the same cut, including reordered frames.
+  for (const frames of [360, 362]) {
+    it(`keeps the available 24 fps frames through a fractional end (${frames} source frames)`, async () => {
+      const name = `tail-${frames}.mp4`;
+      const source = await generate(name, [
+        '-f', 'lavfi', '-i', `testsrc2=size=160x90:rate=24:duration=${frames / 24}`,
+        '-f', 'lavfi', '-i', 'sine=sample_rate=44100:duration=15.046439',
+        '-c:v', 'libx264', '-threads', '2', '-g', '72', '-sc_threshold', '0', '-bf', '3', '-c:a', 'aac',
+      ]);
+      const start = 12.096;
+      const end = 15.046;
+      const dir = `tail-${frames}`;
+      for (const track of ['v', 'a']) {
+        await generate(`${dir}/${track}.m3u8`, [
+          // Standalone HLS muxes shift video by two B-frames and audio by one AAC priming packet.
+          ...(track === 'a' ? ['-itsoffset', String(2 / 24 + 1024 / 44100)] : []),
+          '-i', source, '-map', `0:${track}`, '-c', 'copy', '-f', 'hls', '-hls_playlist_type', 'vod', '-hls_time', '3',
+          '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', `${track}-init.mp4`,
+        ]);
+      }
+      await writeFile(join(GEN, dir, 'master.m3u8'), [
+        '#EXTM3U',
+        '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Main",DEFAULT=YES,URI="a.m3u8"',
+        '#EXT-X-STREAM-INF:BANDWIDTH=400000,AUDIO="audio"',
+        'v.m3u8',
+      ].join('\n'));
+      const original = await lib.frameHashes(source);
+      expect(original).toHaveLength(frames);
+      for (const kind of ['mp4', 'hls'] as const) {
+        const url = genUrlOf(server, kind === 'mp4' ? name : `${dir}/master.m3u8`);
+        const { file } = await clipToFile(`tail-cut-${frames}-${kind}`, { url, kind, start, end });
+        const late = kind === 'hls' ? FMP4_LATE : 0;
+        expect(await lib.frameHashes(file)).toEqual(original.slice(Math.ceil(start * 24) - late, Math.ceil(end * 24) - late));
+        const timing = movieTiming(await readFile(file));
+        const ticks = (handler: string) => timing.tracks.find((t) => t.handler === handler)!.duration;
+        expect(Math.abs(ticks('vide') - (Math.min(end, (frames + late) / 24) - start) * timing.timescale)).toBeLessThanOrEqual(1);
+        expect(Math.abs(ticks('soun') - (end - start) * timing.timescale)).toBeLessThanOrEqual(1);
+      }
+    });
+  }
+});
+
 describe('clipSection: progressive MP4', () => {
+  it('predicts the hidden keyframe interval seen with edit lists ignored', async () => {
+    await generate('long-gop.mp4', ['-f','lavfi','-i','testsrc2=size=320x180:rate=30:duration=15',
+      '-c:v','libx264','-threads','2','-g','300','-sc_threshold','0','-bf','0']);
+    const req = {url:genUrlOf(server, 'long-gop.mp4'), kind:'mp4' as const, start:9.9, end:13.9};
+    const {file, result} = await clipToFile('long-gop-cut', req);
+    expect(result.info.lead).toBeCloseTo(9.9, 3);
+    expect(result.info.exact).toBeUndefined();
+    for (const [ignore,frames] of [['0',120],['1',417]] as const) {
+      const {stdout} = await run('ffprobe',['-v','error','-ignore_editlist',ignore,'-count_frames',
+        '-select_streams','v:0','-show_entries','stream=nb_read_frames','-of','csv=p=0',file]);
+      expect(Number(stdout.trim())).toBe(frames);
+    }
+  });
+
   for (const name of ['faststart', 'moov-end']) {
     it(`${name}.mp4: 61.3 -> 75.5 s, frame-exact, section only`, async () => {
       server.resetLog();
@@ -330,7 +445,7 @@ describe('clipSection: progressive MP4', () => {
 
       const total = (await stat(join(MEDIA, `${name}.mp4`))).size;
       const sent = server.requests.reduce((n, r) => n + r.bytes, 0);
-      expect(server.requests.every((r) => r.path === `/media/${name}.mp4`)).toBe(true);
+      expect([...new Set(server.requests.map(r => r.path))]).toEqual([`/media/${name}.mp4`]);
       expect(sent / total).toBeLessThanOrEqual(0.25);
       expect(result.info.bytesFetched).toBeGreaterThan(0);
       expect(result.info.bytesFetched!).toBeLessThanOrEqual(sent);
@@ -367,6 +482,62 @@ function topBox(file: Uint8Array, type: string): { start: number; end: number } 
   }
   throw new Error(`no ${type} box`);
 }
+
+describe('encodingFor: when the picture is encoded again (exact.engine.test.ts runs it)', () => {
+  let input: Input;
+  let video: InputVideoTrack;
+  const decide = async (start: number, end: number) =>
+    encodingFor(video, (await new EncodedPacketSink(video).getKeyPacket(start))!, start, end);
+
+  beforeEach(async () => {
+    vi.stubGlobal('VideoEncoder', class {});
+    input = new Input({ source: new UrlSource(urlOf(server, 'faststart.mp4')), formats: ALL_FORMATS });
+    video = (await input.getPrimaryVideoTrack())!;
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    input.dispose();
+  });
+
+  it('to H.264, in the colours the source is shown in', async () => {
+    expect(await decide(START, END)).toMatchObject({ codec: 'avc', forceTranscode: true });
+    // The fixture is an SD picture that names no colours: Chrome shows it as BT.601.
+    expect((await video.getDecoderConfig())!.colorSpace).toMatchObject({ matrix: 'smpte170m', primaries: 'smpte170m', transfer: 'smpte170m' });
+  });
+
+  it('not in a browser without WebCodecs', async () => {
+    vi.unstubAllGlobals();
+    expect(await decide(START, END)).toBeNull();
+  });
+
+  it('not over the length, or over the pixels, that were measured', async () => {
+    expect(await decide(1, 1 + MAX_ENCODE_SECONDS)).not.toBeNull();
+    expect(await decide(1, 1.1 + MAX_ENCODE_SECONDS)).toBeNull();
+    for (const [side, size] of [['Width', 3840], ['Height', 2160]] as const) {
+      vi.spyOn(video, `getCoded${side}`).mockResolvedValue(size);
+      vi.spyOn(video, `getSquarePixel${side}`).mockResolvedValue(size);
+    }
+    expect(await decide(1, 30)).not.toBeNull();
+    expect(await decide(1, 33)).toBeNull();
+  });
+
+  it('not a picture that would lose something: HDR, 10 bits, pixels that are not square', async () => {
+    const hdr = vi.spyOn(video, 'hasHighDynamicRange').mockResolvedValue(true);
+    expect(await decide(START, END)).toBeNull();
+    hdr.mockRestore();
+    const codec = vi.spyOn(video, 'getCodecParameterString');
+    for (const name of ['avc1.6E0028', 'hvc1.2.4.L120.B0', 'vp09.02.40.10', 'av01.0.08M.10', 'mp4v.20.9', null]) {
+      codec.mockResolvedValue(name);
+      expect(await decide(START, END), String(name)).toBeNull();
+    }
+    for (const name of ['avc3.42E01E', 'hev1.1.6.L93.B0', 'vp8', 'vp09.00.40.08', 'av01.0.08M.08']) {
+      codec.mockResolvedValue(name);
+      expect(await decide(START, END), name).not.toBeNull();
+    }
+    vi.spyOn(video, 'getSquarePixelWidth').mockResolvedValue(853);
+    expect(await decide(START, END)).toBeNull();
+  });
+});
 
 describe('clipSection: fetched ranges of a moov-at-end cut (check 5)', () => {
   // Mediabunny's packet reader runs at most about one second of media ahead of the copy.
@@ -494,10 +665,45 @@ describe('clipSection: CORS allowed, Content-Range not exposed', () => {
 });
 
 describe('clipSection: HLS', () => {
-  const cases: { name: string; url: string; media: string[]; height: number; maxHeight?: number }[] = [
+  it('reads a moment after hour ten without walking or downloading the whole twelve-hour VOD', async () => {
+    // A real TS timeline at hour ten. Only initialization and the 24 s around
+    // the selection exist on disk. Reading the rest is an observable failure.
+    const offset = 36_000;
+    const dir = join(GEN, 'long-vod');
+    // Shift the same muxed transport timestamps as the first segment, including
+    // its initial decode delay. A second remux from MP4 has a different epoch.
+    for (let i=14; i<=19; i++) {
+      const name = String(i).padStart(3,'0');
+      await generate('long-vod/part'+name+'.m2ts', [
+        '-copyts', '-i', join(MEDIA, 'hls-ts', 'seg'+name+'.ts'), '-c', 'copy',
+        '-output_ts_offset', String(offset), '-mpegts_copyts', '1', '-mpegts_m2ts_mode', '0', '-f', 'mpegts',
+      ]);
+    }
+    const lines = ['#EXTM3U','#EXT-X-TARGETDURATION:4','#EXT-X-MEDIA-SEQUENCE:0','#EXT-X-PLAYLIST-TYPE:VOD'];
+    for (let i=0; i<10_800; i++) {
+      const n = i - offset/4;
+      lines.push('#EXTINF:4.000,', i===0 ? '/media/hls-ts/seg000.ts' :
+        n>=14 && n<=19 ? 'part'+String(n).padStart(3,'0')+'.m2ts' : 'outside-'+i+'.m2ts');
+    }
+    await writeFile(join(dir,'index.m3u8'), [...lines,'#EXT-X-ENDLIST',''].join('\n'));
+    const url = genUrlOf(server,'long-vod/index.m3u8');
+    const probe = await probeHls(url, fetch, new AbortController().signal);
+    expect(probe.duration).toBe(43_200);
+    expect(probe.segments.length).toBeLessThanOrEqual(2000);
+    server.resetLog();
+    const {result,file}=await clipToFile('hour-ten',{url,kind:'hls',start:offset+START,end:offset+HLS_END})
+      .catch(error=>{ console.log('Failed reads',server.requests.map(r=>[r.path,r.status,r.bytes])); throw error; });
+    await server.idle();
+    const reads = server.requests.filter(r => r.bytes>0 && !r.path.endsWith('.m3u8'));
+    console.log('Twelve-hour VOD', reads.map(r=>[r.path,r.bytes]));
+    expect(server.requests.some(r=>r.path.includes('outside-'))).toBe(false);
+    expect(new Set(reads.map(r=>r.path)).size).toBeLessThanOrEqual(6);
+    await expectExactClip(file,result.blob,HLS_END);
+  });
+
+  const cases: { name: string; url: string; media: string[]; height: number; maxHeight?: number; late?: number }[] = [
     { name: 'hls-ts', url: 'hls-ts/index.m3u8', media: ['hls-ts/index.m3u8'], height: 360 },
-    { name: 'hls-fmp4', url: 'hls-fmp4/index.m3u8', media: ['hls-fmp4/index.m3u8'], height: 360 },
-    { name: 'hls-aes', url: 'hls-aes/index.m3u8', media: ['hls-aes/index.m3u8'], height: 360 },
+    { name: 'hls-fmp4', url: 'hls-fmp4/index.m3u8', media: ['hls-fmp4/index.m3u8'], height: 360, late: FMP4_LATE },
     {
       name: 'hls-master',
       url: 'hls-master/master.m3u8',
@@ -510,7 +716,7 @@ describe('clipSection: HLS', () => {
       server.resetLog();
       const { result, file } = await clipToFile(c.name, { url: urlOf(server, c.url), kind: 'hls', start: START, end: HLS_END });
       await server.idle();
-      await expectExactClip(file, result.blob, HLS_END);
+      await expectExactClip(file, result.blob, HLS_END, c.late);
       expect(result.info.height).toBe(c.height);
 
       const renditions = await Promise.all(c.media.map(rendition));
@@ -532,6 +738,32 @@ describe('clipSection: HLS', () => {
     });
   }
 
+  it('reads the full decoded HLS master when CORS exposes only the compressed length', async () => {
+    const url = urlOf(server, 'hls-master/master.m3u8');
+    let served = false;
+    const fetchFn: typeof fetch = async (input, init) => {
+      const res = await crossOriginFetch(input, init);
+      if (res.url === url) {
+        served = true;
+        const text = await res.text();
+        const cutoff = text.indexOf('360p/index.m3u8');
+        expect(cutoff).toBeGreaterThan(0);
+        res.headers.set('content-length', String(cutoff));
+        res.headers.delete('content-range');
+        const partial = new Response(text, { status: 206, headers: res.headers });
+        Object.defineProperty(partial, 'type', { value: 'cors' });
+        return partial;
+      }
+      return res;
+    };
+    const { result, file } = await clipToFile('hls-decoded-master', {
+      url, kind: 'hls', start: START, end: END,
+    }, { fetchFn });
+    expect(served).toBe(true);
+    expect(result.info.height).toBe(360);
+    await expectExactClip(file, result.blob);
+  });
+
   it('maxHeight 200 picks the 180p variant', async () => {
     const { result } = await clipToFile('hls-master-180', {
       url: urlOf(server, 'hls-master/master.m3u8'),
@@ -550,10 +782,317 @@ describe('clipSection: HLS', () => {
   });
 
   it('a SAMPLE-AES (FairPlay) playlist is a DRM stop, before any segment is fetched', async () => {
+    // A cancelled request from a preceding adaptive stream can arrive after
+    // resetLog(). Isolate this origin so even zero-byte DRM requests count.
+    const isolated = await startFixtureServer({ mounts: { '/gen/': GEN } });
+    try {
+      const url = urlOf(isolated, 'hls-sample-aes/index.m3u8');
+      await expectCode(clipSection({ url, kind: 'hls', start: START, end: END }), 'drm');
+      await isolated.idle();
+      expect(isolated.requests.some((r) => r.path.endsWith('index.m3u8'))).toBe(true);
+      expect(isolated.requests.filter((r) => !r.path.endsWith('.m3u8'))).toEqual([]);
+    } finally {
+      await isolated.close();
+    }
+  });
+});
+
+describe('clipSection: an AES-128 playlist', () => {
+  const AT = { start: 4, end: 8 };
+
+  it('is a DRM stop, and neither its key nor a segment is fetched', async () => {
     server.resetLog();
-    await expectCode(clipSection({ url: urlOf(server, 'hls-sample-aes/index.m3u8'), kind: 'hls', start: START, end: END }), 'drm');
+    await expectCode(clipSection({ url: urlOf(server, 'hls-aes/index.m3u8'), kind: 'hls', ...AT }), 'drm');
+    expect(server.requests.map((r) => r.path)).toEqual(['/media/hls-aes/index.m3u8']);
+  });
+
+  it('is one behind a master, and under a name and type that do not say it is a playlist', async () => {
+    const seen: string[] = [];
+    const playlist = await readFile(join(MEDIA, 'hls-aes/index.m3u8'), 'utf8');
+    const fetchFn: typeof fetch = async (input) => {
+      const url = String(input instanceof Request ? input.url : input);
+      seen.push(url);
+      const text = url.endsWith('/master') ? '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000\nvariant\n' : playlist;
+      return new Response(text, { headers: { 'content-type': 'text/plain' } });
+    };
+    await expectCode(clipSection({ url: 'http://127.0.0.1/master', kind: 'hls', ...AT }, { fetchFn }), 'drm');
+    expect(seen).toEqual(['http://127.0.0.1/master', 'http://127.0.0.1/variant']);
+  });
+});
+
+describe('clipSection: an ad stitched into fMP4 HLS, with a setup of its own', () => {
+  /** The map and segment lines of a media playlist, with rooted URIs. */
+  const listed = (text: string, dir: string): { map: string; segments: string[] } => {
+    const lines = text.split(/\r?\n/).map((l) => (l && !l.startsWith('#') ? dir + l : l.replace('URI="', `URI="${dir}`)));
+    const segments: string[] = [];
+    lines.forEach((l, i) => l.startsWith('#EXTINF') && segments.push(l + '\n' + lines[i + 1]));
+    return { map: lines.find((l) => l.startsWith('#EXT-X-MAP'))!, segments };
+  };
+  const write = async (name: string, lines: string[]): Promise<string> => {
+    await writeFile(join(GEN, name), ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-TARGETDURATION:4', ...lines].join('\n'));
+    return genUrlOf(server, name);
+  };
+  const BREAK = '#EXT-X-DISCONTINUITY';
+  const VOD = '#EXT-X-PLAYLIST-TYPE:VOD';
+  const END_LIST = '#EXT-X-ENDLIST';
+  const hls = async (dir: string, args: string[]) => {
+    await mkdir(join(GEN, dir), { recursive: true });
+    const file = await generate(`${dir}/index.m3u8`, [
+      ...args, '-f', 'hls', '-hls_time', '4', '-hls_playlist_type', 'vod', '-hls_segment_type', 'fmp4',
+      '-hls_fmp4_init_filename', 'init.mp4', '-hls_segment_filename', join(GEN, dir, 's%d.m4s').replaceAll('\\', '/'),
+    ]);
+    return listed(await readFile(file, 'utf8'), `/gen/${dir}/`);
+  };
+  /** An ad of another size, frame rate and profile. */
+  const AD = ['-f', 'lavfi', '-i', 'testsrc2=s=426x240:r=25:d=6', '-f', 'lavfi', '-i', 'sine=880:r=44100:d=6', '-profile:v', 'main', '-pix_fmt', 'yuv420p', '-g', '25'];
+  let show: ReturnType<typeof listed>;
+  let ad: ReturnType<typeof listed>;
+  /** 40..60 s of the source, the ad, and 60..100 s of the source: after the ad, playlist time is source time less 34 s. */
+  let mixed: string;
+
+  beforeAll(async () => {
+    show = listed(await readFile(join(MEDIA, 'hls-fmp4', 'index.m3u8'), 'utf8'), '/media/hls-fmp4/');
+    ad = await hls('mixed-ad', AD);
+    mixed = await write('mixed.m3u8', [
+      VOD, show.map, ...show.segments.slice(10, 15), BREAK, ad.map, ...ad.segments, BREAK, show.map, ...show.segments.slice(15, 25), END_LIST,
+    ]);
+  }, 120_000);
+
+  const expectShow = async (file: string, start: number, end: number): Promise<void> => {
+    expect((await inspect(file)).errors).toBe('');
+    expect(await lib.frameCheck(file, SOURCE, start, end, 30)).toMatchObject({ frames: Math.round((end - start) * 30), startErr: 0, endErr: 0, gaps: 0 });
+  };
+
+  it('a section after it, before it or inside it saves with its own setup', async () => {
+    const { file, result } = await clipToFile('mixed-after', { url: mixed, kind: 'hls', start: START - 34, end: END - 34 });
+    await expectExactClip(file, result.blob);
+    await expectShow((await clipToFile('mixed-before', { url: mixed, kind: 'hls', start: 5.3, end: 19 })).file, 45.3, 59);
+    const inside = await clipToFile('mixed-inside', { url: mixed, kind: 'hls', start: 21, end: 25 });
+    expect(await inspect(inside.file)).toMatchObject({ frames: 100, errors: '' });
+    expect(inside.result.info.height).toBe(240);
+  });
+
+  it('a section up to it, or from its very end, is not taken for one that runs into it', async () => {
+    await expectShow((await clipToFile('mixed-up-to', { url: mixed, kind: 'hls', start: 16, end: 20 })).file, 56, 60);
+    await expectShow((await clipToFile('mixed-from', { url: mixed, kind: 'hls', start: 26, end: 30 })).file, 60, 64);
+  });
+
+  it('a section that runs into it, or out of it, or across it is refused, not saved broken', async () => {
+    for (const [start, end] of [[18, 22], [24, 28], [18, 28]] as const) {
+      const err = await expectCode(clipSection({ url: mixed, kind: 'hls', start, end }), 'unsupported');
+      expect(err.message).toBe(ENGINE_MSG.mixedParts);
+    }
+  });
+
+  it('the same setup under another name joins: such a section saves as before', async () => {
+    await writeFile(join(GEN, 'mixed-init2.mp4'), await readFile(join(MEDIA, 'hls-fmp4', 'init.mp4')));
+    const url = await write('mixed-same.m3u8', [
+      VOD, ad.map, ...ad.segments, BREAK, show.map, ...show.segments.slice(10, 15), BREAK,
+      '#EXT-X-MAP:URI="mixed-init2.mp4"', ...show.segments.slice(15, 25), END_LIST,
+    ]);
+    const { file } = await clipToFile('mixed-same', { url, kind: 'hls', start: 57.3 - 34, end: 65 - 34 });
+    await expectShow(file, 57.3, 65);
+  });
+
+  it('a master with a separate sound track, whose breaks lie a little beside the picture\'s', async () => {
+    for (const kind of ['v', 'a']) {
+      const all = await hls(`mixed-show-${kind}`, ['-i', SOURCE, '-map', `0:${kind}`, '-c', 'copy']);
+      const between = await hls(`mixed-ad-${kind}`, [...AD, '-map', kind === 'v' ? '0:v' : '1:a']);
+      await write(`mixed-${kind}.m3u8`, [
+        VOD, all.map, ...all.segments.slice(10, 15), BREAK, between.map, ...between.segments, BREAK, all.map, ...all.segments.slice(15, 25), END_LIST,
+      ]);
+    }
+    const [picture, sound] = await Promise.all(['v', 'a'].map((k) => probeHls(genUrlOf(server, `mixed-${k}.m3u8`))));
+    expect(sound!.segments[5]).not.toBe(picture!.segments[5]);
+    const url = await write('mixed-master.m3u8', [
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="a",DEFAULT=YES,AUTOSELECT=YES,URI="mixed-a.m3u8"',
+      '#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS="avc1.64001e,mp4a.40.2",AUDIO="a"', 'mixed-v.m3u8',
+    ]);
+    const { file, result } = await clipToFile('mixed-split', { url, kind: 'hls', start: START - 34, end: END - 34 });
+    await expectExactClip(file, result.blob);
+    // From the picture's break: the sound's own lies some milliseconds off, which must not refuse it.
+    await expectShow((await clipToFile('mixed-split-from', { url, kind: 'hls', start: 26, end: 30 })).file, 60, 64);
+  });
+
+  it('live, with the ad and what follows it still in a window that moved', async () => {
+    const window = (first: number, number: number): Promise<string> => write('mixed-live.m3u8', [
+      `#EXT-X-MEDIA-SEQUENCE:${number}`, '#EXT-X-DISCONTINUITY-SEQUENCE:7', show.map, ...show.segments.slice(first, 15),
+      BREAK, ad.map, ...ad.segments, BREAK, show.map, ...show.segments.slice(15, 20),
+    ]);
+    const url = await window(12, 100);
+    const probe = await probeHls(url);
+    const anchor = { sequence: probe.endSequence, time: probe.segments.at(-1)! };
+    // 12 s of the show and 6 s of the ad come before 60 s of the source.
+    const at = (t: number): number => t - 60 + 18;
+    await window(13, 101);
+    const { file } = await clipToFile('mixed-live', { url, kind: 'hls', start: at(63), end: at(75.5), anchor });
+    await expectShow(file, 63, 75.5);
+    const err = await expectCode(clipSection({ url, kind: 'hls', start: at(59), end: at(63), anchor }), 'unsupported');
+    expect(err.message).toBe(ENGINE_MSG.mixedParts);
+  });
+});
+
+describe('clipSection: DASH', () => {
+  /** A stream copy of the source as DASH, a folder for each way to list segments. */
+  const dash = async (dir: string, args: string[], maps = ['-map', '0:v', '-map', '0:a', '-c', 'copy']): Promise<string> => {
+    await mkdir(join(GEN, dir), { recursive: true });
+    await generate(`${dir}/index.mpd`, ['-i', SOURCE, ...maps, '-seg_duration', '4', ...args, '-f', 'dash']);
+    return `${dir}/index.mpd`;
+  };
+  /** Writes `name` from the manifest at `path`. */
+  const rewrite = async (path: string, name: string, change: (mpd: string) => string): Promise<string> => {
+    const text = await readFile(join(GEN, path), 'utf8');
+    const out = change(text);
+    expect(out).not.toBe(text);
+    await writeFile(join(GEN, name), out);
+    return name;
+  };
+  const expectSection = async (name: string, path: string): Promise<void> => {
+    const { file, result } = await clipToFile(name, { url: genUrlOf(server, path), kind: 'dash', start: START, end: END });
+    await expectExactClip(file, result.blob);
+  };
+
+  it('$Number$ with a SegmentTimeline: frame-exact, and only the segments of the section are fetched', async () => {
+    const path = await dash('dash-time', []);
+    server.resetLog();
+    const { file, result } = await clipToFile('dash-time', { url: genUrlOf(server, path), kind: 'dash', start: START, end: HLS_END });
+    await expectExactClip(file, result.blob, HLS_END);
+    expect(result.info).toMatchObject({ container: 'DASH', videoCodec: 'avc1.64001e', audioCodec: 'mp4a.40.2', height: 360 });
+    // ffmpeg 8 starts the video 21 ms in, so its keyframes are that much later.
+    expect(Math.abs(result.info.lead! - (START % GOP))).toBeLessThan(FRAME);
     await server.idle();
-    expect(server.requests.filter((r) => !r.path.endsWith('.m3u8'))).toEqual([]);
+    // Segments of 4 s: 60..76 s are the 16th to the 19th. The first tells where the media's time starts.
+    const video = [...new Set(server.requests.map((q) => /chunk-stream0-0*(\d+)/.exec(q.path)?.[1]).filter(Boolean))].map(Number);
+    expect(video.sort((a, b) => a - b)).toEqual([1, 16, 17, 18, 19]);
+  });
+
+  it('$Number$ with a fixed duration, and a SegmentList of files', async () => {
+    await expectSection('dash-number', await dash('dash-number', ['-use_timeline', '0']));
+    await expectSection('dash-list', await dash('dash-list', ['-use_template', '0', '-use_timeline', '0']));
+  });
+
+  it('one file for each track: a SegmentList of byte ranges, and a SegmentBase with an index', async () => {
+    const path = await dash('dash-single', ['-single_file', '1', '-global_sidx', '1']);
+    await expectSection('dash-ranges', path);
+    const index = async (n: number): Promise<string> => {
+      const file = await readFile(join(GEN, 'dash-single', `index-stream${n}.mp4`));
+      const box = file.indexOf('sidx') - 4;
+      return `<SegmentBase indexRange="${box}-${box + file.readUInt32BE(box) - 1}"><Initialization range="0-${box - 1}"/></SegmentBase>`;
+    };
+    const [video, audio] = [await index(0), await index(1)];
+    const base = await rewrite(path, 'dash-single/base.mpd', (mpd) => {
+      let n = 0;
+      return mpd.replace(/<SegmentList[\s\S]*?<\/SegmentList>/g, () => (n++ ? audio : video));
+    });
+    server.resetLog();
+    await expectSection('dash-base', base);
+    await server.idle();
+    // A section out of files of 12 MB and 2 MB.
+    expect(server.requests.reduce((sum, q) => sum + q.bytes, 0)).toBeLessThan(6 * 1024 * 1024);
+    const probe = await probeDash(genUrlOf(server, base));
+    expect(probe).toMatchObject({ isMaster: true, live: false, heights: [360], protected: false, endSequence: 30 });
+    expect(probe.segments.slice(0, 3)).toEqual([0, 4, 8]);
+    expect(probe.duration).toBeCloseTo(120, 1);
+  });
+
+  it('$Time$, and media whose own time starts a thousand seconds in (presentationTimeOffset)', async () => {
+    const path = await dash('dash-time', []);
+    const dir = join(GEN, 'dash-late');
+    await mkdir(dir, { recursive: true });
+    // $Time$ is the manifest's time. With ffmpeg 8 the picture starts 21 ms in, and parts can differ a little in length.
+    const times: number[] = [];
+    let next = 0;
+    for (const [, t, d, r] of (await readFile(join(GEN, path), 'utf8')).split('</SegmentTimeline>')[0]!.matchAll(/<S (?:t="(\d+)" )?d="(\d+)"(?: r="(\d+)")?/g)) {
+      next = Number(t ?? next);
+      for (let i = 0; i <= Number(r ?? 0); i++, next += Number(d)) times.push(next);
+    }
+    for (const name of await readdir(join(GEN, 'dash-time'))) {
+      const [, track, number] = /^chunk-stream(\d)-0*(\d+)\.m4s$/.exec(name) ?? [];
+      if (name.startsWith('init')) await writeFile(join(dir, name), await readFile(join(GEN, 'dash-time', name)));
+      if (!number) continue;
+      const data = await readFile(join(GEN, 'dash-time', name));
+      const at = data.indexOf('tfdt') + 8;
+      const time = data.readBigUInt64BE(at) + 1000n * (track === '0' ? 16000n : 48000n);
+      data.writeBigUInt64BE(time, at);
+      // The first sound segment starts with the encoder's own lead-in, which the manifest does not count.
+      await writeFile(join(dir, `${track}-${number}.m4s`), data);
+      if (track === '0') await writeFile(join(dir, `t0-${16000000 + times[Number(number) - 1]!}.m4s`), data);
+    }
+    const late = (mpd: string): string => mpd
+      .replace(/timescale="(\d+)"/g, (all, scale: string) => `${all} presentationTimeOffset="${1000 * Number(scale)}"`)
+      .replace(/<S t="(\d+)"([^]*)<S t="(\d+)"/, (_, video: string, between: string, sound: string) =>
+        `<S t="${16000000 + Number(video)}"${between}<S t="${48000000 + Number(sound)}"`);
+    const numbered = await rewrite(path, 'dash-late/index.mpd', (mpd) => late(mpd).replaceAll('chunk-stream$RepresentationID$-$Number%05d$', '$RepresentationID$-$Number$'));
+    await expectSection('dash-late', numbered);
+    const timed = await rewrite(path, 'dash-late/time.mpd', (mpd) => late(mpd).replace('chunk-stream$RepresentationID$-$Number%05d$', 't$RepresentationID$-$Time$')
+      .replaceAll('chunk-stream$RepresentationID$-$Number%05d$', '$RepresentationID$-$Number$'));
+    await expectSection('dash-late-time', timed);
+  });
+
+  it('media whose first frame is shown after 0, as without an edit list: the player\'s own time counts', async () => {
+    // The two B-frames before the first reference put the first frame at 0.067 s, in a player and here.
+    const path = await dash('dash-shifted', ['-format_options', 'use_editlist=0']);
+    const { file } = await clipToFile('dash-shifted', { url: genUrlOf(server, path), kind: 'dash', start: START, end: END });
+    const shift = 2 / 30;
+    expect(await lib.frameCheck(file, SOURCE, START - shift, END - shift, 30)).toMatchObject({ startErr: 0, endErr: 0, gaps: 0 });
+  });
+
+  it('several qualities: maxHeight picks one, as probeDash does', async () => {
+    const path = await dash('dash-qualities', ['-adaptation_sets', 'id=0,streams=v id=1,streams=a'], [
+      '-map', '0:v', '-map', '0:v', '-map', '0:a', '-c', 'copy', '-c:v:1', 'libx264', '-preset', 'veryfast', '-s:v:1', '320x180', '-g:v:1', '60',
+    ]);
+    const url = genUrlOf(server, path);
+    expect((await probeDash(url)).heights).toEqual([360, 180]);
+    const low = await clipSection({ url, kind: 'dash', start: START, end: END, maxHeight: 200 });
+    expect(low.info.height).toBe(180);
+    expect((await clipSection({ url, kind: 'dash', start: START, end: END })).info.height).toBe(360);
+  });
+
+  it('a protected one is a DRM stop, before any segment is fetched', async () => {
+    const path = await rewrite(await dash('dash-time', []), 'dash-time/protected.mpd', (mpd) =>
+      mpd.replace(/(<AdaptationSet id="1"[^>]*>)/, '$1<ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"/>'));
+    const url = genUrlOf(server, path);
+    server.resetLog();
+    await expectCode(clipSection({ url, kind: 'dash', start: START, end: END }), 'drm');
+    expect((await probeDash(url)).protected).toBe(true);
+    await server.idle();
+    expect(server.requests.map((q) => q.path.split('/').pop())).toEqual(['protected.mpd', 'protected.mpd']);
+  });
+
+  it('one that the server gives whole when asked for a part is refused', async () => {
+    await dash('dash-single', ['-single_file', '1', '-global_sidx', '1']);
+    const plain = await startFixtureServer({ range: false, mounts: { '/gen/': GEN } });
+    try {
+      await expectCode(clipSection({ url: genUrlOf(plain, 'dash-single/base.mpd'), kind: 'dash', start: START, end: END }), 'unsupported');
+      await expectCode(clipSection({ url: genUrlOf(plain, 'dash-single/index.mpd'), kind: 'dash', start: START, end: END }), 'no-range');
+    } finally {
+      await plain.close();
+    }
+  });
+
+  it('every address in a manifest passes the engine\'s checks, that of an index too', async () => {
+    const asked: string[] = [];
+    const mpd = `<MPD mediaPresentationDuration="PT120S"><Period><AdaptationSet mimeType="video/mp4"><Representation id="0" bandwidth="1" width="640" height="360">
+      <BaseURL>${genUrlOf(server, 'dash-single/index-stream0.mp4')}</BaseURL><SegmentBase indexRange="800-1200"/></Representation></AdaptationSet></Period></MPD>`;
+    const fetchFn: typeof fetch = async (input) => {
+      asked.push(String(input));
+      return new Response(mpd, { headers: { 'content-type': 'application/dash+xml' } });
+    };
+    const url = 'https://media.example/index.mpd';
+    const err = await expectCode(clipSection({ url, kind: 'dash', start: 1, end: 2 }, { fetchFn, refuseLocal: true }), 'blocked');
+    expect(err.message).toBe(ENGINE_MSG.localAddress);
+    expect(asked).toEqual([url]);
+  });
+
+  it('Mediabunny still tells where it put the media\'s own time', async () => {
+    const input = new Input({ source: new UrlSource(server.url.replace(/\/$/, '') + '/roll/index.m3u8'), formats: HLS_FORMATS, formatOptions: { hls: { offsetTimestampsByDateTime: false } } });
+    try {
+      await input.getTracks();
+      // The window starts at its tenth segment or a later one, of 4 s each, and is counted from 0.
+      expect(await mediaOffset(input)).toBeLessThanOrEqual(-40);
+    } finally {
+      input.dispose();
+    }
   });
 });
 
@@ -657,6 +1196,16 @@ describe('clipSection: a live window that slides between the probe and the copy'
     // The premise: the stream itself copies; only the anchor cannot be placed on it.
     const plain = await clipSection({ url, kind: 'hls', start: 10, end: 14 });
     expect(plain.blob.size).toBeGreaterThan(0);
+  });
+});
+
+describe('clipSection: a playlist or file that only its length ties to the player', () => {
+  it.each(['hls-ts/index.m3u8', 'hls-fmp4/index.m3u8', 'faststart.mp4'])('%s: copied at the length of the player, refused at another', async (path) => {
+    const kind = path.endsWith('.mp4') ? 'mp4' as const : 'hls' as const;
+    const req: EngineRequest = { url: urlOf(server, path), kind, start: 10, end: 14 };
+    expect((await clipSection({ ...req, length: 120 })).blob.size).toBeGreaterThan(0);
+    const e = await expectCode(clipSection({ ...req, length: 60 }), 'unsupported');
+    expect(e.message).toBe(ENGINE_MSG.otherLength);
   });
 });
 
@@ -910,6 +1459,24 @@ describe('clipSection: failures', () => {
     await expectCode(clipSection({ url: urlOf(server, 'faststart.mp4'), kind: 'mp4', start: 1, end: 2 }, { fetchFn }), 'network');
   });
 
+  it('progress moves while the index is still being read', async () => {
+    // The second read starts once the first block is in, long before a frame can be copied.
+    const seen: number[] = [];
+    let reads = 0;
+    let early = 0;
+    const fetchFn: typeof fetch = async (input, init) => {
+      if (++reads === 2) early = seen.length;
+      await new Promise((ok) => setTimeout(ok, 120));
+      return fetch(input, init);
+    };
+    await clipSection({ url: urlOf(server, 'moov-end.mp4'), kind: 'mp4', start: START, end: END }, { fetchFn, onProgress: (p) => seen.push(p) });
+    expect(early).toBeGreaterThan(0);
+    expect(seen[0]).toBeGreaterThan(0);
+    expect(seen[0]).toBeLessThan(0.2);
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+    expect(seen.at(-1)).toBe(1);
+  });
+
   it('progress is throttled and ends with 1', async () => {
     const calls: number[] = [];
     const times: number[] = [];
@@ -992,9 +1559,10 @@ describe('the end of the cut', () => {
 });
 
 describe('hasProtectedKey', () => {
-  it('flags SAMPLE-AES and DRM key formats, not AES-128 clear key', () => {
-    expect(hasProtectedKey('#EXT-X-KEY:METHOD=AES-128,URI="k.bin"')).toBe(false);
+  it('flags every key method but NONE', () => {
     expect(hasProtectedKey('#EXT-X-KEY:METHOD=NONE')).toBe(false);
+    expect(hasProtectedKey('#EXT-X-KEY:METHOD=AES-128,URI="k.bin"')).toBe(true);
+    expect(hasProtectedKey('#EXTM3U\r\n  #EXT-X-KEY:METHOD=AES-128,URI="k.bin"\r\n')).toBe(true);
     expect(hasProtectedKey('#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://x",KEYFORMAT="com.apple.streamingkeydelivery"')).toBe(true);
     expect(hasProtectedKey('#EXT-X-SESSION-KEY:METHOD=SAMPLE-AES-CTR,URI="data:x"')).toBe(true);
     expect(hasProtectedKey('#EXT-X-KEY:METHOD=AES-128,URI="k",KEYFORMAT="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"')).toBe(true);

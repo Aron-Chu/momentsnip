@@ -60,30 +60,40 @@ test('keyboard only: Tab order, slider keys, I/O, Enter saves, Esc closes and fo
   expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('Home');
 
   expect(await activate(session, page)).toEqual({ ok: true });
-  await waitForBarKind(page, 'ready');
+  await waitForBarKind(page, 'ready', undefined, true);
 
   // Focus moves into the bar, on the start handle; the sliders sit in a labelled group.
   await expect.poll(() => focusedInBar(page)).toBe('Clip start');
   await expect(page.locator('momentsnip-bar [role="group"]')).toHaveAttribute('aria-label', 'Clip range');
-  await expect(page.locator('momentsnip-bar #pc-msg')).toContainText('← → Move focused handle · Esc Close');
+  await expect(page.locator('momentsnip-bar #pc-msg')).toContainText('← → Move this end · Esc Close');
   for (const slider of await page.locator('momentsnip-bar [role=slider]').all()) {
-    await expect(slider).toHaveAccessibleDescription('← → Move focused handle · Esc Close');
+    await expect(slider).toHaveAccessibleDescription('← → Move this end · Esc Close');
   }
   await expectSlider(page, 'start', 0, '0 seconds', [0, 29]);
   await expectSlider(page, 'end', 30, '30 seconds', [1, videoEnd]);
 
   // DESIGN §7 Tab order (no quality menu for a single-height MP4).
+  // Everything on the dock can be reached at rest. The second pair are the written times, which can be typed over.
+  const dock = ['Clip end', 'Clip start', 'Clip end', 'Play selection', 'Open settings', 'More tools', 'Close Momentsnip'];
   const order: string[] = [];
-  for (let i = 0; i < 4; i++) {
-    await press(page, 'Tab');
-    order.push(await focusedInBar(page));
-  }
-  expect(order[0]).toBe('Clip end');
-  expect(order[1]).toBe('Play selection');
-  expect(order[2]).toContain('save');
-  expect(order[3]).toBe('Close Momentsnip');
-  for (let i = 0; i < 4; i++) await press(page, 'Shift+Tab');
-  expect(await focusedInBar(page)).toBe('Clip start');
+  const walk = async (): Promise<void> => {
+    order.length = 0;
+    for (let i = 0; i < 8; i++) {
+      await press(page, 'Tab');
+      order.push(await focusedInBar(page));
+    }
+    console.log(`[keyboard] ${order.join(' | ')}`);
+    expect(order.slice(0, 7)).toEqual(dock);
+    expect(order[7]).toContain('save');
+    for (let i = 0; i < 8; i++) await press(page, 'Shift+Tab');
+    expect(await focusedInBar(page)).toBe('Clip start');
+  };
+  await walk();
+  // The first Enter opens the line under the dock and saves nothing. The order stays.
+  await press(page, 'Enter');
+  await expect(page.locator('momentsnip-bar .msgrow')).toBeVisible();
+  await waitForBarKind(page, 'ready');
+  await walk();
 
   // Start handle: 0.1 s, 1 s with Shift, 10 s with PageUp; Home/End to its limits; never closer than 1 s to the end.
   await press(page, 'ArrowRight');
@@ -126,7 +136,7 @@ test('keyboard only: Tab order, slider keys, I/O, Enter saves, Esc closes and fo
   await pageSeek(page, 65.5);
   await press(page, 'o');
   await expectSlider(page, 'end', 65.5, '1 minute 5.5 seconds', [51, videoEnd]);
-  await expect(page.locator('momentsnip-bar .ro .len bdi')).toHaveText(/^15\.5\s*s$/);
+  await expect(page.locator('momentsnip-bar .save .len bdi')).toHaveText(/^15\.5\s*s$/);
   expect(await focusedInBar(page)).toBe('Clip end');
 
   // Enter saves the 15.5 s selection.
@@ -136,8 +146,8 @@ test('keyboard only: Tab order, slider keys, I/O, Enter saves, Esc closes and fo
   await waitForBarKind(page, 'saved');
   const info = probeFile(file);
   expect(Math.abs(info.duration - 15.5)).toBeLessThanOrEqual(1 / 30 + 1e-3);
-  // Focus is never left on a hidden control: after saving it is on Save (DESIGN §7).
-  await expect.poll(() => focusedInBar(page)).toContain('save');
+  // The edges stay usable while a clip is saved, so the focus stays on the one that had it (DESIGN §7).
+  expect(await focusedInBar(page)).toBe('Clip end');
 
   // Esc closes; every Momentsnip node is gone and focus is back on the link.
   expect(await pickerState(page)).toEqual({ guard: true, answers: true });

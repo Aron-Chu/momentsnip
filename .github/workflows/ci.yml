@@ -32,7 +32,6 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
-          cache: npm
 
       # The engine tests make their media with ffmpeg. They were last checked on
       # ffmpeg 8 (this runner) and 9. If the runner's major version changes, stop
@@ -71,3 +70,13 @@ jobs:
           set -euo pipefail
           npx playwright install --with-deps chromium
           npm run e2e
+
+      - name: Verify store archive from two builds
+        run: |
+          set -euo pipefail
+          python3 -I scripts/package-store.py
+          cp dist/Momentsnip-*.zip.sha256 "$RUNNER_TEMP/store.sha256"
+          npm run build:store
+          python3 -I scripts/package-store.py
+          (cd dist && sha256sum --check "$RUNNER_TEMP/store.sha256")
+          cat "$RUNNER_TEMP/store.sha256" >> "$GITHUB_STEP_SUMMARY"

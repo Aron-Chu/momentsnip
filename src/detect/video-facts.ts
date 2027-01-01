@@ -12,11 +12,16 @@ export interface FactsVideo {
   buffered: Ranges;
 }
 
-function seekableWindow(r: Ranges | null | undefined): TimeSpan | null {
-  if (!r || r.length === 0) return null;
-  const start = r.start(0);
-  const end = r.end(r.length - 1);
-  return Number.isFinite(start) && Number.isFinite(end) && end > start ? [start, end] : null;
+function seekableWindow(r: Ranges | null | undefined, at: number): TimeSpan | null {
+  // TimeRanges are sorted. A gap after an ad or a reconnect is not footage.
+  // Follow the playable interval under the head, or the newest when between intervals.
+  let span: TimeSpan | null = null;
+  for (const [a, b] of spans(r)) {
+    if (span && a <= span[1] + 0.001) span = [span[0], b];
+    else if (span && at >= span[0] && at <= span[1]) return span;
+    else span = [a, b];
+  }
+  return span;
 }
 
 export function readVideoFacts(video: FactsVideo): VideoFacts {
@@ -30,7 +35,7 @@ export function readVideoFacts(video: FactsVideo): VideoFacts {
     return { ...base, duration: d, live: false, windowStart: 0, windowEnd: d };
   }
   // Live (or MSE without a known end): duration is Infinity or NaN; the window is what the player can seek in.
-  const win = seekableWindow(video.seekable);
+  const win = seekableWindow(video.seekable, base.currentTime);
   if (win || d === Infinity) {
     const [start, end] = win ?? [base.currentTime, base.currentTime];
     return { ...base, duration: Infinity, live: true, windowStart: start, windowEnd: end };
@@ -39,8 +44,11 @@ export function readVideoFacts(video: FactsVideo): VideoFacts {
 }
 
 export function bufferedSpans(video: Pick<FactsVideo, 'buffered'>): TimeSpan[] {
+  return spans(video.buffered);
+}
+
+export function spans(b: Ranges | null | undefined): TimeSpan[] {
   const out: TimeSpan[] = [];
-  const b = video.buffered;
   if (!b) return out;
   for (let i = 0; i < b.length; i++) {
     const s = b.start(i);
@@ -80,6 +88,28 @@ export interface EligibilityLimits {
 type RectLike = Pick<DOMRectReadOnly, 'width' | 'height' | 'top' | 'left' | 'bottom' | 'right'>;
 
 /**
+ * At least 200x112, on screen in its own document's viewport, and not hidden by its own style.
+ * Also judges a frame's element in its parent document (src/content/videos.ts), so the viewport is
+ * the element's own window, and nodeType, not instanceof, finds an element from another frame's realm.
+ */
+export function shown(el: { isConnected?: boolean }, rect: RectLike, limits: EligibilityLimits): boolean {
+  if (el.isConnected === false) return false;
+  if (rect.width < limits.minVideoWidth || rect.height < limits.minVideoHeight) return false;
+  const view = (el as Element).ownerDocument?.defaultView ?? globalThis;
+  // No viewport (a test without a DOM) skips the check: undefined > 0 is false.
+  const vw = view.innerWidth;
+  const vh = view.innerHeight;
+  if (vw > 0 && vh > 0 && (rect.right <= 0 || rect.bottom <= 0 || rect.left >= vw || rect.top >= vh)) return false;
+  // Only a DOM element has nodeType 1, and with a DOM getComputedStyle exists.
+  if ((el as Element).nodeType === 1) {
+    const style = getComputedStyle(el as Element);
+    if (style.visibility === 'hidden' || style.display === 'none' ||
+        style.opacity === '0') return false;
+  }
+  return true;
+}
+
+/**
  * REQUIREMENTS F2: visible, at least 200x112 on screen, and has a duration or a live
  * seekable window. readyState is deliberately not checked: metadata may still be loading.
  */
@@ -88,17 +118,7 @@ export function isEligible(
   rect: RectLike,
   limits: EligibilityLimits,
 ): boolean {
-  if (video.isConnected === false) return false;
-  if (rect.width < limits.minVideoWidth || rect.height < limits.minVideoHeight) return false;
-  const vw = globalThis.innerWidth;
-  const vh = globalThis.innerHeight;
-  if (typeof vw === 'number' && typeof vh === 'number' && vw > 0 && vh > 0) {
-    if (rect.right <= 0 || rect.bottom <= 0 || rect.left >= vw || rect.top >= vh) return false;
-  }
-  if (typeof getComputedStyle === 'function' && video instanceof Element) {
-    const style = getComputedStyle(video);
-    if (style.visibility === 'hidden' || style.display === 'none' || style.opacity === '0') return false;
-  }
+  if ((video as unknown as Element).closest?.('[data-a-target=ax-overlay]')) return false;
   const facts = readVideoFacts(video);
-  return facts.live ? facts.windowEnd > facts.windowStart : facts.duration > 0;
+  return shown(video, rect, limits) && (facts.live ? facts.windowEnd > facts.windowStart : facts.duration > 0);
 }

@@ -7,18 +7,18 @@ file is the seam between modules.
 ## Shape
 
 Chrome MV3, TypeScript, esbuild, no UI framework. One runtime dependency
-(Mediabunny, loaded only on the first Save). Store and browser-test builds
+(Mediabunny, loaded on the first Save or for strip pictures from a stream). Store and browser-test builds
 run Terser after esbuild on the worker, boot and picker bundles. Property
 names are preserved. Development builds keep source maps. Six bundles:
 
 | Bundle | Entry | Runs in | Loaded when | Budget (gzip) |
 |---|---|---|---|---|
-| `sw.js` | `src/background/sw.ts` | service worker (ESM) | on events only | 7 KB |
-| `content/picker.js` | `src/content/picker.ts` | isolated world of the frame | user invokes Momentsnip | 31.5 KB |
-| `content/engine.js` | `src/engine/engine-content.ts` | same isolated world | first Save in that frame | 150 KB |
+| `sw.js` | `src/background/sw.ts` | service worker (ESM) | on events only | 7.3 KB |
+| `content/picker.js` | `src/content/picker.ts` | isolated world of the frame | user invokes Momentsnip | 39 KB |
+| `content/engine.js` | `src/engine/engine-content.ts` | same isolated world | first Save in that frame, or strip pictures from a stream | 150 KB |
 | `content/boot.js` | `src/content/boot.ts` | isolated world, every frame | only with "Work on all sites" | 3 KB |
 | `offscreen/offscreen.js` | `src/offscreen/offscreen.ts` | offscreen document, after `content/engine.js` | only for extension-context copy | 1 KB with its HTML |
-| `popup/popup.js` | `src/popup/popup.ts` | Chrome Options tab | settings opened | 4.5 KB with CSS and HTML |
+| `popup/popup.js` | `src/popup/popup.ts` | Chrome Options tab | settings opened | 4.9 KB with CSS and HTML |
 
 The extension ships one copy of the engine. `offscreen.html` loads
 `../content/engine.js` and then `offscreen.js` as classic scripts, so the host
@@ -49,6 +49,10 @@ markers, and the shipped catalog leaves out `HANDOFF_MESSAGES`. Package
 validation fails a build whose code still reads a left-out message, and a
 store build whose messages or pages name Tiltup or a loopback address.
 
+To save room, names only the bar's own code reads are shortened in the picker
+bundle (`PICKER_FIELDS`; a unit test checks that none is a message field, a
+string or part of the engine's interface).
+
 Nothing is listed under `content_scripts` in the manifest and nothing is
 web-accessible. `boot.js` is registered at runtime with
 `chrome.scripting.registerContentScripts` when the user grants all-site access,
@@ -56,15 +60,19 @@ and unregistered when they revoke it.
 
 ## Permissions
 
-Required: `activeTab`, `scripting`, `storage`, `contextMenus`, `offscreen` (none
-of these shows an install warning). Optional, requested together by the settings page’s
-"Work on all sites" switch: host `<all_urls>`, `webRequest`, `downloads`. That
-one request shows Chrome's "Read and change all your data on all websites" and
-"Manage your downloads" (`webRequest` adds no line), so the settings page’s help names
-both; turning the switch off removes all three.
+Required: `activeTab`, `scripting`, `storage`, `contextMenus`, `offscreen`,
+`webRequest` (none of these shows an install warning; Chrome sends `webRequest`
+no events for a host the extension has no access to). Optional, requested together
+by the settings page’s "Work on all sites" switch: host `<all_urls>` and `downloads`.
+That one request shows Chrome's "Read and change all your data on all websites" and
+"Manage your downloads", so the settings page’s help names both; turning the switch
+off removes both. `webRequest` is required so the worker attaches its listener on its
+first run, before any grant.
+
+Installation opens no tabs. Click the toolbar icon on a blank tab or right-click it and choose **Open Momentsnip website**. Pages with video still go straight to clipping. The settings header also links to the homepage.
 
 The manifest's `homepage_url` is `https://momentsnip.com/`. The settings page’s Help,
-Privacy and Report a problem links are plain `target="_blank"` anchors (no
+Privacy, Report a problem and Desktop links are plain `target="_blank"` anchors (no
 permission needed) whose addresses come from `SITE_LINKS` in
 `src/shared/site.ts`, short `momentsnip.com/go/...` addresses the site
 redirects. Only the settings page imports that file; package validation allows the
@@ -87,12 +95,14 @@ toolbar icon (action.onClicked) / shortcut (no frame known)
        total 0  -> picker.js into frame 0 again, then 'pc/notice' { reason: 'no-video', tooSmall? } to frame 0
 context menu / boot.js Clip pill (frame known)
   -> sw: executeScript({ frameIds: [frameId] }) -> 'pc/activate' { srcUrl } to that frame (no count round)
+     (srcUrl only when Chrome says the menu was opened on a video; an address no player in the frame
+      shows any more is a stop, never another player's bar)
 ```
 
 One activation never opens more than one bar. A frame that already has a bar
 answers `open: true`; the worker then only focuses that bar, in any frame, and
-shows no pills. A `srcUrl` for another video moves the bar unless a save or
-recording is running. Pills are numbered across the tab: each frame gets the
+shows no pills. A `srcUrl` for another video moves the bar unless a save is
+running. Pills are numbered across the tab: each frame gets the
 number of its first pill (`first`) and the tab's `total`, so the names read
 "Clip video 1 of 2" in the top page and "Clip video 2 of 2" in a frame. Only
 the frame holding pill 1 moves focus to it. Esc or a click outside the pills in
@@ -103,10 +113,10 @@ so the bar's Close can return it there too. The no-video sentence is chosen in t
 too small, then "turn on Work on all sites" (only when a cross-site frame of at
 least 200x112 exists and all-sites is off), then no video. A failed toolbar, shortcut or
 context-menu activation shows a `!` badge and the reason as the action title
-for that tab, cleared on the next success or page load. The
-flagged tab ids live in `chrome.storage.session` (`pc.flagged`) and
-`tabs.onUpdated` is registered at the top level, so a restarted worker still
-clears the badge when the page loads again.
+for that tab, cleared on the next success or page load. The worker checks
+Chrome’s per-tab badge on the first observed load after restart. Later loads use
+in-memory state. A late badge read cannot clear a newer failure on the same tab.
+`tabs.onUpdated` stays registered at top level.
 
 The action has no default popup. Clicking the icon grants temporary tab
 access and calls the same activation handler as the shortcut. Chrome’s
@@ -138,11 +148,34 @@ controller (content):
             entry): one HEAD from the page (a GET with Range: bytes=0-0 if HEAD is refused) for its
             Content-Type; hls or mp4 makes it a fast-copy source. One answer per URL per frame; a probe
             cut off by a new detection or by closing the bar is asked again next time.
+            a blob: currentSrc that can be fetched is a file the page made itself: it is the source.
+            a DASH manifest among the requests: engine.findDash reads it as HLS (src/detect/dash.ts).
             if hls: probe = probeHls(url) (text fetch, small)
             probe.protected -> stop('drm'); probe.heights -> quality menu; probe.segments -> marks
-  mode    = best is hls|mp4 ? 'fast' : 'record'
-  bar     = createClipBar(model, callbacks)
+  source  = the file or playlist to copy, or null
+  bar     = createClipBar(model, callbacks)   (no source -> a notice before Save, with Try again)
 ```
+
+**Which file is this video.** A source the player names itself (`currentSrc`,
+`<source>`, a `blob:` that can be read) is taken as it is. One that is only
+found among the page's requests must prove itself (`chooseHls`, `fits` in
+`src/detect/sources.ts`), because names and order mislead:
+
+- it is as live as the player and as long, within 1 s;
+- it is not a rendition or variant another playlist lists: the master stands
+  for it;
+- when several playlists still fit, the one whose variants or segments the page
+  asked for last (Resource Timing) wins. With no such request none is taken.
+  Two playlists that list the same last piece are the same video;
+- an encrypted playlist that could be this video's is a DRM stop;
+- two MP4 requests of a `blob:` player are neither of them its file. Requests a
+  media element made itself do not count, nor does what another video on the
+  page plays.
+
+A playlist or file the page cannot read is measured by the engine instead: the
+request carries `length`, and a file of another length is `otherLength`. A
+refused address is never tried again under another query, and **Try again**
+looks for the source afresh.
 
 ### Save, fast copy
 
@@ -151,23 +184,36 @@ controller: sendMessage('pc/inject-engine')  (first time in this frame)
   -> sw: executeScript({ target: { tabId, frameIds: [frameId] }, files: ['content/engine.js'] })
 controller: globalThis.__momentsnipEngine.clip(req, { onProgress, signal })
   -> Blob (video/mp4) -> save.ts: cancelable <a download> click on a blob: URL -> toast
-     (a page that cancels the click gets "This page stopped the download")
+     (when nothing came of the click, the bar says "The browser didn't start the download")
 on ClipError('cors'):
   all-sites on  -> port 'pc/ext-clip' -> sw -> offscreen engine -> blob URL -> chrome.downloads
-  all-sites off -> notice; [Record it instead] only when the element can be captured
+  all-sites off -> notice + [Open settings]
 on ClipError('no-range'): notice + [Download whole file and trim] / close
    (whatever the file's size, one no bigger than a single 512 KiB read included: the server
     ignored the range. The engine cancels that answer unread and keeps none of it, but the
     network may already have delivered part or all of a small file to Chrome)
-on ClipError('drm' | 'blocked'): stop; 'refused' (401/403/404/410): no retry; 'stale': reload the page
+on ClipError('drm' | 'blocked'): stop; 'refused' (401/403/404/410): notice + [Try again]; 'stale': reload the page
 on ClipError('blocked', ENGINE_MSG.localAddress): notice "comes from your own computer or network"
 on ClipError('too-large', ENGINE_MSG.wholeFileTooLarge): notice "too large to download whole"
 on ClipError('unknown', ENGINE_MSG.liveMoved): notice "the live stream moved on" + [Try again]
 on ClipError('unknown', ENGINE_MSG.qualityUnchecked): notice "couldn't check this quality" + [Try again]
+on ClipError('unsupported', ENGINE_MSG.noSound): notice "can't find this video's sound"
+on ClipError('unsupported', ENGINE_MSG.otherLength): notice "can't tell which file on this page is this video"
+on ClipError('unsupported', ENGINE_MSG.mixedParts): notice "an ad was stitched in here"
+on any other ClipError('unsupported'): notice "this video's format can't be copied"
 ```
 
+**When Save does nothing or asks first.** A press within a second of the page
+changing the player's video is ignored: it was meant for the video before. When
+another video now lies over the chosen one, Save asks first (**Save this one
+anyway**). When the video changes while nothing is being saved, the range
+resets and the bar says so. Save then asks first too, until a section of the new
+video has been chosen. A player that had nothing loaded when the bar opened is
+not a change. A copy that has started finishes the video that was
+chosen, under its own title; a live one stops instead.
+
 **Messages that cross contexts.** Engine, offscreen document and worker never
-translate an error. Three cases need their own sentence, so the engine throws a
+translate an error. Some cases need their own sentence, so the engine throws a
 fixed `ClipError.message` from `ENGINE_MSG` (contracts) that every hop passes
 on unchanged and only the controller turns into words: `localAddress` (a
 playlist, segment or redirect on a local address, refused in the extension
@@ -176,8 +222,10 @@ whole file is over the limit, by Content-Length or by the bytes counted; a
 shorter range cannot help) and `liveMoved` (a live window moved on past the
 section, below). `qualityUnchecked` never leaves the controller: a live quality
 whose playlist listed no segment at Save, with no read of that quality to fall
-back on. Any other `blocked` is the blocked-site stop, any other
-`too-large` asks for a shorter range.
+back on. `noSound` (the player was heard, but no file found holds its sound),
+`otherLength` (above) and `mixedParts` (the section runs into a part of the
+stream with another setup) are kinds of `unsupported`. Any other `blocked` is
+the blocked-site stop, any other `too-large` asks for a shorter range.
 
 Save takes the range and the quality as they are at the click, before any
 await. A live HLS source then re-reads its playlist right before each fast
@@ -210,7 +258,7 @@ left the window; the engine never saves less than was chosen). The bar follows
 the window as it moves, so the range it then shows can be saved again. When
 the copy did not read that playlist at all, because its video comes from
 another one (an `EXT-X-MEDIA` video rendition), the range cannot be lined up
-and the engine stops with `unsupported`, which offers a recording. The remaining limit, a player that lags behind the
+and the engine stops with `unsupported`. The remaining limit, a player that lags behind the
 playlist, is in REQUIREMENTS §11. Detection and Save check the DRM state again.
 
 **Engine fetch rules.** Check playlists, variants, segments and MP4 ranges
@@ -219,8 +267,12 @@ reading it. The privileged offscreen fetch omits credentials and sets
 `redirect: 'error'` for every request, including probes. Even a redirect to a
 permitted CDN stops the copy. A normal page fetch can follow redirects under
 the page's own access rules. Reject a local address in the privileged path
-unless the requesting page is itself local. URL checks do not verify which
-address a public name resolves to. HTTP 401, 403, 404 and 410 become
+unless the requesting page is itself local. Everywhere, an address a playlist or
+manifest names must be `http`, `https`, `blob` or `data`, so only a file on the
+computer can name another. In the privileged path `https` media may also not lead
+to `http` parts. URL checks do not verify which address a public name resolves to. A playlist may be
+8 MB, a DASH manifest and the first look at a playlist 2 MB, a set-up file (`EXT-X-MAP`) 1 MB, and one section may use 32 of
+those. HTTP 401, 403, 404 and 410 become
 `refused`. Server errors and dropped connections become `network`.
 
 Allow 15 seconds for headers. Start a fresh 15-second deadline for each
@@ -280,16 +332,39 @@ does not cap total memory, including demuxer reads and whole-file input.
 The source's metadata tags (title, cover art) are
 not copied.
 
-**Frame-exact cut.** The copy starts at the keyframe before the start; the
-edit list hides the frames before the start. At the end, B-frames need a
+**Frame-exact cut.** A clip starts on the frame that was chosen. When that frame
+is at most 0.1 s after its keyframe (`EXACT_LEAD`) the packets are copied. When
+it is further, the picture is encoded again as H.264 with WebCodecs, so nothing
+from before the start is in the file; the sound is copied. The picture is copied
+from the keyframe instead, with an edit list that hides the frames before the
+start, when Chrome has no WebCodecs there (http pages), for HDR or more than
+8 bits, for pixels that are not square, for a section over 120 s
+(`MAX_ENCODE_SECONDS`) and over `MAX_ENCODE_PIXELS`. The result then carries
+`lead`, and the saved toast says how many seconds stay hidden. VP8 and Vorbis
+are always encoded again, because few players open them in an MP4. At the end, B-frames need a
 reference frame that is shown after the end, so that frame stays in the file.
 After the conversion the engine reads the moov back and cuts every track's edit
 list at the clip length (`src/engine/mp4-end.ts`), adding an edit list to a
 track that has none. A player then shows exactly the frames in [start, end).
-Limits: a player that ignores edit lists shows the extra frames at both ends;
+Limits: a player that ignores edit lists shows the frames it hides;
 Mediabunny's own duration counts packets, not the edit, so it reads up to two
 frames longer. Mediabunny looks 6 packets ahead for B-frames before the end, so
 a stream with a deeper reorder than that could lose a last frame.
+Times are the player's. Mediabunny counts from the first frame, but a DASH
+player, and an HLS player of MP4 parts, show the media's own clock, on which
+the first frame can come a little after 0 when frames are stored out of order
+(`clockShift` corrects both). For HLS this is done only when that offset is
+under 0.5 s and the playlist was read from its beginning. Players of TS parts
+differ (hls.js 1.6 puts the first frame one frame after 0, 1.7 two), and the
+file does not tell which, so those times are used as they are.
+
+A live list and the player are lined up at their newest end. The same is done
+when the window does not move and the player gives it a length: hls.js puts the
+moment decoding starts at 0, not the first frame, which comes 2 or 3 frames
+later. After an `EXT-X-DISCONTINUITY` hls.js goes on from the measured length
+of the parts it has loaded, which the list does not tell and which changes with
+what was loaded. A section past such a join can start a few frames off, so the
+bar says that before it saves (`noticeJoined`).
 
 **Offscreen document** (extension-context copy). Created on the first job,
 reason `BLOBS`. Create and close run one after another through one promise
@@ -302,7 +377,7 @@ actually used; `interrupted` reports an error. While it waits for the download
 the worker calls `downloads.search` and posts `progress` 1 every 20 s
 (`HEARTBEAT_MS`), so Chrome does not stop the idle worker and drop the port;
 the bar treats that as no change. A save needs the entire optional grant
-(origins, webRequest and downloads). The worker tracks the job before the
+(origins and downloads). The worker tracks the job before the
 grant check so revocation can also interrupt a pending start. On access
 loss it releases the session records, timers and offscreen resources.
 A download already handed to Chrome may still finish. The notice asks
@@ -317,44 +392,21 @@ credentials and refuses local addresses unless the page was local
 (`toClipError` in contracts); an abort is `cancelled`, and a missing engine
 global is `unknown`.
 
-### Save, recording
-
-```
-recorder.record(video, range): remember time/paused/volume/rate -> seek start ->
-  captureStream() + MediaRecorder -> play to end -> stop -> restore player -> Blob (WebM for blob sources, otherwise MP4 preferred)
-bitrate (pickBitrate): video = clamp(round(videoWidth * videoHeight * fps * 0.08), 2.5 Mbit/s, 8 Mbit/s),
-  fps from the track settings (24..60, else 30); audio 128 kbit/s. The bitrate is set once from the
-  starting rendition, so the floor equals Chrome's earlier 2.5 Mbit/s default: a switch-up is never
-  encoded worse than before.
-interrupted (visibilitychange hidden, emptied/src change, seeking by the user) -> ClipError('interrupted')
-```
-
-For a blob source the recording path selects WebM (VP9 or VP8) even if
-Chrome advertises MP4. On the DASH-IF Big Buck Bunny demo a 270p to 2160p
-switch produced undecodable H.264 frames in a fragmented MP4. A WebM can
-lack duration metadata or a seek index. Fast copy still produces MP4.
-
-For real-time recording above 1920 × 1080 pixels in total, the bar suggests
-1080p in the player. A video resize updates that hint without changing quality.
-For blob playback, remember the last high-resolution frame observed during
-recording. At the selected end, pause and wait for the remainder of 850 ms
-since that frame, even if the player just switched to a smaller rendition.
-Cancel, a hidden tab or a source change can interrupt this wait. MediaRecorder
-has no flush acknowledgement, so timing and frame pacing remain approximate.
-
-A stop event alone cannot prove the recorder emitted media. On Chrome 120
-a muted or zero-volume MSE player can finish with no bytes. Reject the
-empty result, restore the player and suggest a retry with sound enabled.
-On Chromium 151 the same muted player recorded audible audio.
-
 ### "Work on all sites"
 
 ```
-Options switch -> request all URLs, webRequest and downloads together on click
+Options switch -> request all URLs and downloads together on click
   -> permission event synchronizes registration even if Options closes
   -> pc/power-changed reconciles the switch with the actual grant
-  -> register pc-boot (content/boot.js, all URLs, all frames, document_idle)
+  -> register pc-boot (content/boot.js, permitted frames, document_start)
         New navigations receive boot.js. Reload existing pages for hover controls.
+        With webRequest optional, a fresh grant registered the listener without
+        delivering media events until Chrome restarted (Chrome for Testing 151).
+        webRequest is now required, so the listener exists before the grant; that
+        this removes the restart is not yet checked by hand. The hover pill alone
+        proves no discovery.
+        Check the session mirror in a fresh profile and after a browser restart.
+        The pre-granted e2e-power build cannot exercise this transition.
         Settings never stores a previous tab ID or targets one for injection.
         webRequest.onHeadersReceived, three listeners:
           frames:         <all_urls>, types main_frame/sub_frame, no headers -> clear that frame, or the
@@ -362,21 +414,24 @@ Options switch -> request all URLs, webRequest and downloads together on click
                           under its own frame id and clears only that frame)
           script fetches: *://*/*.{m3u8,m3u,mp4,m4v,mov}* (either case), types xmlhttprequest/other,
                           responseHeaders -> check the exact URL in the requesting document's
-                          Resource Timing entries once after 180 ms -> registry only if confirmed
+                          Resource Timing entries after 180 ms, and again 0.7 s and 2.9 s later when
+                          the entry isn't there yet -> registry only if confirmed
           element media:  <all_urls>, type media only, responseHeaders -> registry by Content-Type
                           (an extension-less MP4 or playlist the <video> element loads itself)
         Excluded redirect hops visible to these filters mark a request ID in worker memory only.
         Stop discovery at 4096 marks until revocation or worker restart. A script redirect from
         an extension-less URL can hide the first hop. Resource Timing names the initial address,
         so a destination alone is insufficient. Require a matching load finishing at or after the
-        headers (10 ms clock tolerance). Concurrent direct loads of that same URL are indistinguishable.
+        headers (500 ms tolerance: a busy Chrome stamps them late). Concurrent direct loads of that same URL are indistinguishable.
         Missing or late entries, missing document IDs and inaccessible documents skip script discovery.
-        Recheck the grant before recording. No polling, response body reads or extra request listeners.
+        Recheck the grant before noting an address. Three looks at most: no polling beyond them, no response body
+        reads or extra request listeners.
         registry: at most 100 tabs and 16 frames a tab (least recently active dropped), 20 entries a frame
                   (over that, the oldest non-playlist entry of a document other than the one just
                   recorded goes first, then the oldest non-playlist entry, then the oldest entry of
-                  another document); an entry is url, kind, content type and the requesting document's
-                  documentId (when Chrome gives one);
+                  another document); an entry is url, kind, content type, the requesting document's
+                  documentId (when Chrome gives one) and, for a file the player itself loaded, its size in bytes
+                  (a save by address is only taken for the same file when the size is the same);
                   a URL the frame already has, with the same content type and document, changes nothing
                   (no reorder, no storage write), so alternating video/audio playlist refreshes cost
                   nothing; the same URL from another document (a reload) replaces the entry; an .mp4
@@ -398,18 +453,48 @@ Options switch -> request all URLs, webRequest and downloads together on click
 ```
 
 When a frame has a DASH manifest, a request alone cannot distinguish a
-complete MP4 from a segment with an MP4 or M4V suffix. In that case keep
-the candidate for blocked-host checks and record the selected video. An
-MP4 linked directly by the video element can still use fast copy.
+complete MP4 from a segment with an MP4 or M4V suffix. In that case the
+candidate is kept for blocked-host checks only, and the manifest says how the
+segments join: it is answered with HLS playlists that list the same segments,
+so the probe and the engine read it as any other HLS, behind the same checks.
+One with `ContentProtection` is never copied. A live manifest, one in WebM
+and one with more than one period are not copied either.
+
+A player fed parts that no list or manifest names is not copied. An MP4 linked directly by the video element
+is copied as before.
+
+A video file on this computer (`file:`) is not copied: the page can't read it, and
+Momentsnip says that it can't clip one.
 
 An extension-less playlist fetched by a script player (hls.js and the like on a
-`blob:` source) matches neither media listener, so that video is recorded, not
-copied.
+`blob:` source) matches neither media listener, so that video has no file to
+copy.
 
-```
-boot.js: one passive pointerover listener; when the pointer rests on an eligible <video>, shows the Clip pill;
-         a click asks the sw to inject picker.js into that frame and activate on that video.
-```
+The optional content script keeps right-click targeting available. It reads
+`barView` from local extension storage and listens for changes. The saved
+fields describe width, expansion, Quiet mode, hover visibility, corner and
+an optional list of manually entered domains. Beside it, `clipped` is `true`
+once a first clip was saved, so the bar stops opening with its first steps; it
+says nothing about which clip or where. No visited address is added
+to this list. The player hostname and available ancestor origins are
+matched in the frame against whole labels. Site exceptions suppress hover and
+passive media discovery for the matching page or player. Quiet mode and hover
+off pause both across sites. A storage read failure leaves discovery off.
+The worker invalidates pending media checks and clears the session registry
+on a discovery policy change. Layout-only changes keep the current registry.
+These switches leave Chrome’s grants intact until Work on all sites is disabled.
+
+When allowed, one passive pointerover listener waits for a mouse or pen.
+A 300 ms pointer rest on an eligible player triggers a permission check. The visible
+area comes from the browser’s intersection with the viewport and scroll
+containers. One intersection observer and one resize observer exist only
+for a candidate that has passed the rest delay. A change of source,
+movement, page hide, a new activation or a disabled preference clears
+the pending or visible control. The button checks the source and player
+bounds once more on click. The picker also checks the source and bounds
+before opening a numbered selection. `trackRect` watches scroll inside
+the player’s shadow root and re-arms the position observer after settling.
+There is no continuous hover animation loop.
 
 While `picker.js` has anything open in a frame (a bar, the picker's pills, a
 notice, or one on its way), its `Symbol.for('momentsnip.picker')` guard is set
@@ -428,9 +513,8 @@ video that owns the bar) is the follow-up.
 | contracts + build | `src/shared/contracts.ts`, `scripts/build.mjs`, `scripts/build-config.mjs` (targets, blocked-host list, defines, entries, static files and size budgets; a unit test checks every emitted .js/.html has a budget row), `manifest.base.json`, configs | integration owner only |
 | shared helpers | `src/shared/time.ts` (format timecodes, range rules), `src/shared/settings.ts` (`readSettings`, the one checked settings reader), `src/shared/i18n.ts` (`t(key, subs?)` over `chrome.i18n`, the key itself when there is none; unit tests mock it with the English catalog in `tests/unit/setup-i18n.ts`, the demo gets a `chrome.i18n` shim from `scripts/demo-i18n.ts`), `static/_locales/en/messages.json` | pure, unit tested |
 | UI | `src/ui/bar.ts` (`createClipBar`), `src/ui/timeline.ts`, `src/ui/scrub.ts`, `src/ui/styles.ts`, `src/ui/pill.ts` | closed shadow root; no `chrome.*` (so the demo page can mount it) |
-| detection | `src/detect/sources.ts`, `src/detect/hls-probe.ts`, `src/detect/drm.ts`, `src/detect/video-facts.ts` | no `chrome.*` except via injected deps |
-| engine | `src/engine/clip.ts`, `src/engine/mp4-end.ts`, `src/engine/engine-content.ts`, `src/offscreen/offscreen.ts`, `src/offscreen/offscreen.html` | Mediabunny only in `content/engine.js` |
-| recorder | `src/record/recorder.ts` | |
+| detection | `src/detect/sources.ts`, `src/detect/hls-probe.ts`, `src/detect/dash.ts` (bundled with the engine), `src/detect/drm.ts`, `src/detect/video-facts.ts` | no `chrome.*` except via injected deps |
+| engine | `src/engine/clip.ts`, `src/engine/hls-parts.ts`, `src/engine/mp4-end.ts`, `src/engine/engine-content.ts`, `src/offscreen/offscreen.ts`, `src/offscreen/offscreen.html` | Mediabunny only in `content/engine.js`, without the parts `scripts/lean-media.mjs` leaves out |
 | content | `src/content/picker.ts`, `src/content/videos.ts`, `src/content/controller.ts`, `src/content/save.ts`, `src/content/boot.ts` | the state machine |
 | background | `src/background/sw.ts`, `src/background/registry.ts`, `src/background/power.ts`, `src/background/ext-clip.ts` | |
 | settings | `src/popup/popup.html`, `popup.css`, `popup.ts`, `src/shared/site.ts` (`SITE_LINKS`) | the Tiltup group only in builds with the hand-off |

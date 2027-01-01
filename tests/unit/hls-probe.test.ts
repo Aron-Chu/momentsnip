@@ -2,7 +2,25 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ClipError } from '../../src/shared/contracts';
 import { MAX_PLAYLIST_BYTES, MAX_SEGMENT_MARKS, parseAttributes, parseHls, pickVariant, probeHls, segmentStart } from '../../src/detect/hls-probe';
 
+it("keeps the reason of a reader that comes from another bundle, with another copy of the error's class", async () => {
+  vi.resetModules();
+  const other = await import('../../src/shared/contracts');
+  expect(other.ClipError).not.toBe(ClipError);
+  const reader = async (url: RequestInfo | URL) => {
+    if (String(url).includes('blocked')) throw new other.ClipError('blocked');
+    return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\nhttps://blocked.test/index.m3u8\n');
+  };
+  await expect(probeHls('https://cdn.test/master.m3u8', reader as typeof fetch)).rejects.toMatchObject({ code: 'blocked' });
+});
+
 const BASE = 'https://cdn.example.com/vod/abc/master.m3u8?token=x1';
+
+it('reads a long line of attributes in a moment, whatever it holds', () => {
+  const start = performance.now();
+  for (const line of ['A'.repeat(400_000), ' '.repeat(400_000), 'A '.repeat(200_000), 'A="'.repeat(130_000)]) parseAttributes(line);
+  expect(performance.now() - start).toBeLessThan(2000);
+  expect(Object.fromEntries(parseAttributes('BANDWIDTH=8,CODECS="a,b", NAME = "x" ,RESOLUTION=1x2'))).toMatchObject({ BANDWIDTH: '8', CODECS: 'a,b', NAME: 'x', RESOLUTION: '1x2' });
+});
 
 const TS_VOD = `#EXTM3U
 #EXT-X-VERSION:3
@@ -98,6 +116,16 @@ describe('parseHls', () => {
     expect(p.protected).toBe(false);
   });
 
+  it('lists a master\'s audio and I-frame renditions as parts, not variants', () => {
+    expect(parseHls(MASTER, BASE).parts).toEqual([
+      'https://cdn.example.com/vod/abc/audio/index.m3u8',
+      'https://cdn.example.com/vod/abc/iframe.m3u8',
+    ]);
+    const video = MASTER.replace('TYPE=AUDIO', 'TYPE=VIDEO');
+    expect(parseHls(video, BASE).parts).toEqual(['https://cdn.example.com/vod/abc/iframe.m3u8']);
+    expect(parseHls(TS_VOD, BASE).parts).toEqual([]);
+  });
+
   it('dedupes heights and tolerates a missing RESOLUTION', () => {
     const text = `#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=100000
@@ -162,16 +190,21 @@ b.m3u8
     expect(parseHls(MASTER, BASE)).toMatchObject({ endSequence: 0, bounds: [] });
   });
 
+  it('knows where recordings are joined, but not at its very start', () => {
+    const text = '#EXTM3U\n#EXT-X-DISCONTINUITY\n#EXTINF:4,\na.ts\n#EXTINF:4,\nb.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:3.5,\nad.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:4,\nc.ts\n#EXT-X-ENDLIST\n';
+    expect(parseHls(text, BASE).joins).toEqual([8, 11.5]);
+    expect(parseHls(TS_VOD, BASE).joins).toEqual([]);
+  });
+
   describe('protection', () => {
-    it.each([
-      ['#EXT-X-KEY:METHOD=NONE'],
-      ['#EXT-X-KEY:METHOD=AES-128,URI="key.bin",IV=0x00000000000000000000000000000000'],
-      ['#EXT-X-KEY:METHOD=AES-128,URI="key.bin",KEYFORMAT="identity"'],
-    ])('%s is not protected', (line) => {
-      expect(parseHls(withKey(line), BASE).protected).toBe(false);
+    it('METHOD=NONE is not protected', () => {
+      expect(parseHls(withKey('#EXT-X-KEY:METHOD=NONE'), BASE).protected).toBe(false);
     });
 
     it.each([
+      ['#EXT-X-KEY:METHOD=AES-128,URI="key.bin",IV=0x00000000000000000000000000000000'],
+      ['#EXT-X-KEY:METHOD=AES-128,URI="key.bin",KEYFORMAT="identity"'],
+      ['#EXT-X-KEY:URI="key.bin"'],
       ['#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://fairplay-key",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"'],
       ['#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,URI="data:text/plain;base64,AAAA",KEYFORMAT="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed",KEYFORMATVERSIONS="1"'],
       ['#EXT-X-KEY:METHOD=SAMPLE-AES,URI="key.bin"'],
@@ -298,6 +331,7 @@ describe('probeHls', () => {
     expect(p.endSequence).toBe(1523);
     // Parser internals stay out of the probe.
     expect(p).not.toHaveProperty('bounds');
+    expect(p).not.toHaveProperty('joins');
     expect(p).not.toHaveProperty('firstSequence');
   });
 

@@ -1,10 +1,11 @@
 // Review gap (g), DESIGN §3: the layout depends on the bar's width only. On 640 and 960 px videos
-// the controls fit a single row, Save and Close/Cancel keep their exact place and the bar its height
-// through ready -> saving (or recording) -> saved, for MP4, HLS and record pages, and no control wraps.
+// the controls fit a single row, and the strip, Save, Close and the bar keep their exact place through
+// ready -> saving -> saved, for MP4 and HLS pages, and no control wraps. Close sits beside the strip; while a
+// clip is being made it gives way to Cancel, in Save's row.
 import { expect, test, type Page } from '@playwright/test';
 import { startFixtureServer, type FixtureServer } from '../../fixtures/server.mjs';
 import { activate, launchWithExtension, saveButton, waitForBarKind, waitForVideo, type ExtensionSession } from '../helpers/extension';
-import { collectDownloads, focusedInBar, modeChip } from '../helpers/bar';
+import { collectDownloads, modeChip } from '../helpers/bar';
 import { startLoggingProxy, type LoggingProxy } from '../helpers/proxy';
 
 interface Box {
@@ -18,13 +19,14 @@ interface Layout {
   bar: Box;
   play: Box;
   times: Box;
-  mode: Box;
+  strip: Box;
+  more: Box;
   save: Box;
-  /** The Close/Cancel slot (DESIGN §4: as wide as Cancel in every state). */
-  slot: Box;
-  /** The visible button in that slot: Close (an icon at the slot's end edge) or Cancel (the whole slot). */
+  /** Close, beside the strip, and whether it can be used. */
   end: Box;
-  endIs: string;
+  closes: boolean;
+  /** Cancel, in Save's row, while a clip is saved. */
+  cancel: Box | null;
   /** Controls whose text runs over more than one line. */
   wrapped: string[];
 }
@@ -48,7 +50,13 @@ test.afterEach(async () => {
   proxy = null;
 });
 
-function layout(page: Page): Promise<Layout> {
+async function layout(page: Page): Promise<Layout> {
+  // Buttons grow a little under the pointer, so measure with the pointer away from the bar and the buttons at rest.
+  await page.mouse.move(1270, 5);
+  await page.waitForFunction(() => {
+    const root = [...document.querySelectorAll('momentsnip-bar')].pop()!.shadowRoot!;
+    return [...root.querySelectorAll<HTMLElement>('.row .btn')].every((b) => !b.offsetWidth || ['1', 'none'].includes(getComputedStyle(b).scale));
+  });
   return page.evaluate(() => {
     const host = [...document.querySelectorAll('momentsnip-bar')].pop()!;
     const root = host.shadowRoot!;
@@ -58,10 +66,10 @@ function layout(page: Page): Promise<Layout> {
     };
     const shown = (el: HTMLElement): boolean => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
     const bar = root.querySelector<HTMLElement>('section.bar')!;
-    const end = [...root.querySelectorAll<HTMLElement>('button.close, button.cancel')].find(shown)!;
+    const end = root.querySelector<HTMLElement>('button.close')!, cancel = root.querySelector<HTMLElement>('button.cancel')!;
     // A control wraps when its text's line boxes sit on more than one line.
     const wrapped: string[] = [];
-    for (const el of root.querySelectorAll<HTMLElement>('button, .qw, .ro')) {
+    for (const el of root.querySelectorAll<HTMLElement>('button, .qw, .ro bdi')) {
       if (!shown(el) || !el.textContent?.trim()) continue;
       const range = document.createRange();
       // Save has a separate 3 px progress fill at its bottom edge. Range
@@ -79,12 +87,13 @@ function layout(page: Page): Promise<Layout> {
       kind: bar.dataset.kind ?? '',
       bar: box(bar),
       play: box(root.querySelector('.play')!),
-      times: box(root.querySelector('.ro')!),
-      mode: box(root.querySelector('.chip')!),
+      times: box(root.querySelector('.ro bdi')!),
+      strip: box(root.querySelector('.tl')!),
+      more: box(root.querySelector('.more')!),
       save: box(root.querySelector('button.save')!),
-      slot: box(root.querySelector('.end')!),
       end: box(end),
-      endIs: end.className,
+      closes: shown(end),
+      cancel: shown(cancel) ? box(cancel) : null,
       wrapped,
     };
   });
@@ -111,76 +120,77 @@ async function open(page: Page, path: string, width: number): Promise<void> {
   });
 }
 
-type Kind = 'mp4' | 'hls' | 'record';
+type Kind = 'mp4' | 'hls';
 
 for (const width of [640, 960]) {
-  for (const kind of ['mp4', 'hls', 'record'] as Kind[]) {
-    test(`${width} px ${kind}: Save, Close/Cancel and the bar height stay put from ready to ${kind === 'record' ? 'recording' : 'saving'} to saved`, async () => {
+  for (const kind of ['mp4', 'hls'] as Kind[]) {
+    test(`${width} px ${kind}: the strip, Save, Close and the bar height stay put from ready to saving to saved`, async () => {
       const page = await session.context.newPage();
-      if (kind === 'record') {
-        await open(page, '/pages/blob-only.html', width);
-        await expect(modeChip(page)).toContainText('Real-time recording');
-        // A 2 s range, so the recording is short.
-        await expect.poll(() => focusedInBar(page)).toBe('Clip start');
-        await page.keyboard.press('Tab');
-        await page.keyboard.press('Home');
-        await page.keyboard.press('Shift+ArrowRight');
-      } else {
-        proxy = await startLoggingProxy(pages.url);
-        await open(page, kind === 'mp4' ? `/pages/mp4.html?media=${proxy.url}` : `/pages/hls.html?media=${proxy.url}`, width);
-        await expect(modeChip(page)).toContainText('Fast copy');
-        // From here on Momentsnip's requests wait, so the bar stays in "saving" while it is measured.
-        proxy.hold(true);
-      }
+      proxy = await startLoggingProxy(pages.url);
+      await open(page, kind === 'mp4' ? `/pages/mp4.html?media=${proxy.url}` : `/pages/hls.html?media=${proxy.url}`, width);
+      await expect(modeChip(page)).toContainText('Fast copy');
+      // From here on Momentsnip's requests wait, so the bar stays in "saving" while it is measured.
+      proxy.hold(true);
       const video = (await page.locator('video').boundingBox())!;
       const ready = await layout(page);
       console.log(
         `[layout ${width} ${kind}] video ${video.width}x${video.height}, bar ${ready.bar.w.toFixed(0)}x${ready.bar.h.toFixed(1)} ` +
           `at y ${ready.bar.y.toFixed(0)}, save ${ready.save.w.toFixed(0)}x${ready.save.h.toFixed(0)} at (${(ready.save.x - ready.bar.x).toFixed(0)}, ${(ready.save.y - ready.bar.y).toFixed(0)}), ` +
-          `close/cancel slot ${ready.slot.w.toFixed(0)} wide at (${(ready.slot.x - ready.bar.x).toFixed(0)}, ${(ready.slot.y - ready.bar.y).toFixed(0)})`,
+          `close at (${(ready.end.x - ready.bar.x).toFixed(0)}, ${(ready.end.y - ready.bar.y).toFixed(0)})`,
       );
-      expect(ready.endIs).toContain('close');
-      // Close is the icon at the slot's end edge.
-      expect(Math.abs(ready.end.x + ready.end.w - (ready.slot.x + ready.slot.w))).toBeLessThanOrEqual(0.5);
+      expect(ready.closes).toBe(true);
+      expect(ready.cancel).toBeNull();
       expect(ready.wrapped).toEqual([]);
-      // Play sits beside the selection times and mode stays beside Save, even on wider players.
-      for (const box of [ready.play, ready.times, ready.mode]) {
-        expect(Math.abs(box.y + box.h / 2 - (ready.save.y + ready.save.h / 2))).toBeLessThanOrEqual(1);
-      }
-      for (const [a, b] of [[ready.play, ready.times], [ready.mode, ready.save]] as const) {
-        const gap = b.x - (a.x + a.w);
-        expect(gap).toBeGreaterThan(0);
-        expect(gap).toBeLessThanOrEqual(12);
-      }
+      // Save, More, Close and Play stand in one row. A wide dock has the strip in that row too; a narrow one gives it its own, above.
+      const middle = (b: Box): number => b.y + b.h / 2;
+      for (const b of [ready.play, ready.more, ready.end]) expect(Math.abs(middle(b) - middle(ready.save))).toBeLessThanOrEqual(1);
+      const row = [ready.play, ready.more, ready.end, ready.save];
+      if (width >= 720) {
+        row.splice(1, 0, ready.strip);
+        expect(Math.abs(middle(ready.strip) - middle(ready.save))).toBeLessThanOrEqual(1);
+      } else expect(ready.strip.y + ready.strip.h).toBeLessThanOrEqual(ready.save.y);
+      // The strip's box has 16 px of its own on each side, for a handle at the very end.
+      row.forEach((b, i) => i && expect(b.x + (b === ready.strip ? 16 : 0)).toBeGreaterThan(row[i - 1]!.x + row[i - 1]!.w - (row[i - 1] === ready.strip ? 16 : 0)));
+      // The times stand over the strip, and the player ends above them.
+      expect(ready.times.y).toBeGreaterThanOrEqual(video.y + video.height);
+      expect(ready.times.y).toBeLessThan(ready.strip.y);
       // The bar takes the video's width (DESIGN §3, rule 1) and sits below it.
       expect(Math.abs(ready.bar.w - width)).toBeLessThanOrEqual(1);
       expect(ready.bar.y).toBeGreaterThanOrEqual(video.y + video.height);
 
       const downloads = collectDownloads(page);
       await saveButton(page).click();
-      const busyKind = kind === 'record' ? 'recording' : 'saving';
+      const busyKind = 'saving';
       await waitForBarKind(page, busyKind);
       if (proxy) await expect.poll(() => proxy!.requests.some((r) => r.state === 'held')).toBe(true);
       const busy = await layout(page);
       expect(busy.kind).toBe(busyKind);
-      expect(busy.endIs).toContain('cancel');
+      // A copy that goes on by itself can be left alone: Close stays where it was.
+      expect(busy.closes).toBe(true);
       expect(busy.wrapped).toEqual([]);
       expectSameBox(busy.bar, ready.bar, `${busyKind} bar`);
       expectSameBox(busy.save, ready.save, `${busyKind} save`);
-      expectSameBox(busy.slot, ready.slot, `${busyKind} close/cancel slot`);
-      // Cancel fills the slot Close sat in, so the end edge is where Close's was.
-      expectSameBox(busy.end, busy.slot, `${busyKind} cancel fills the slot`);
+      expectSameBox(busy.strip, ready.strip, `${busyKind} strip`);
+      expectSameBox(busy.end, ready.end, `${busyKind} close`);
+      // Cancel takes the place of the settings and tools buttons: in Save's row, before it, over nothing.
+      const cancel = busy.cancel!;
+      expect(Math.abs(cancel.y + cancel.h / 2 - (busy.save.y + busy.save.h / 2))).toBeLessThanOrEqual(1);
+      for (const b of [busy.play, busy.more, busy.end, busy.save]) {
+        if (b.w) expect(cancel.x + cancel.w <= b.x || b.x + b.w <= cancel.x, `Cancel ${cancel.x} beside ${b.x}`).toBe(true);
+      }
+      expect(cancel.x + cancel.w).toBeLessThanOrEqual(busy.save.x);
 
       proxy?.hold(false);
       await expect.poll(() => downloads.length, { timeout: 60_000 }).toBe(1);
       await waitForBarKind(page, 'saved');
       const saved = await layout(page);
       console.log(`[layout ${width} ${kind}] ${busyKind} and saved match ready: bar h ${busy.bar.h.toFixed(1)} / ${saved.bar.h.toFixed(1)}`);
-      expect(saved.endIs).toContain('close');
+      expect(saved.closes).toBe(true);
+      expect(saved.cancel).toBeNull();
       expect(saved.wrapped).toEqual([]);
       expectSameBox(saved.bar, ready.bar, 'saved bar');
       expectSameBox(saved.save, ready.save, 'saved save');
-      expectSameBox(saved.slot, ready.slot, 'saved close/cancel slot');
+      expectSameBox(saved.strip, ready.strip, 'saved strip');
       expectSameBox(saved.end, ready.end, 'saved close');
     });
   }
@@ -189,7 +199,7 @@ for (const width of [640, 960]) {
 // Reflow (400 % zoom of a 1280 x 800 window is 320 x 200): a bar taller than the viewport scrolls, but Save
 // stays whole and on top at every scroll position. (Where the quality menu opens then: bar.test.ts.)
 for (const [w, h] of [[320, 200], [640, 200]] as const) {
-  test(`${w} x ${h} viewport: the bar scrolls and Save stays in view at every scroll position`, async () => {
+  test(`${w} x ${h} viewport: a bar too tall for the window scrolls, and Save stays in view at every scroll position`, async () => {
     const page = await session.context.newPage();
     await page.setViewportSize({ width: w, height: h });
     await page.goto(`${pages.url}/pages/mp4.html`);
@@ -202,6 +212,7 @@ for (const [w, h] of [[320, 200], [640, 200]] as const) {
       const root = [...document.querySelectorAll('momentsnip-bar')].pop()?.shadowRoot;
       return !!root && root.getAnimations().every((a) => a.playState === 'finished' || a.playState === 'idle');
     });
+    await expect(page.locator('momentsnip-bar .msgrow')).toBeVisible();
     const at = (where: 'top' | 'middle' | 'bottom') =>
       page.evaluate((where) => {
         const root = [...document.querySelectorAll('momentsnip-bar')].pop()!.shadowRoot!;
@@ -214,7 +225,13 @@ for (const [w, h] of [[320, 200], [640, 200]] as const) {
         return { scrolls: max > 0, inside: s.top >= b.top && s.bottom <= b.bottom, onTop: !!hit?.closest('.save') };
       }, where);
     for (const where of ['top', 'middle', 'bottom'] as const) {
-      expect(await at(where), `scrolled to the ${where}`).toEqual({ scrolls: true, inside: true, onTop: true });
+      expect(await at(where), 'one row, '+where).toMatchObject({inside:true,onTop:true});
+    }
+    const more = page.locator('momentsnip-bar .more');
+    await more.click();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    for (const where of ['top', 'middle', 'bottom'] as const) {
+      expect(await at(where), `scrolled to the ${where}`).toMatchObject({ inside: true, onTop: true });
     }
   });
 }

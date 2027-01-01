@@ -15,6 +15,8 @@ interface RecordInput {
   contentType?: string;
   /** The document that made the request (webRequest documentId). */
   documentId?: string;
+  /** Bytes in the whole file, from a player's own first request. */
+  size?: number;
 }
 
 export interface RegistryEntry {
@@ -23,6 +25,7 @@ export interface RegistryEntry {
   contentType?: string;
   /** Only that document is served the entry; an entry without one is served to every document of its frame. */
   documentId?: string;
+  size?: number;
 }
 
 /**
@@ -66,41 +69,41 @@ export class MediaRegistry {
   /** Map order is recency of activity: the oldest tab is evicted first. */
   private tabs = new Map<number, Map<number, RegistryEntry[]>>();
 
-  /** Returns true when the store changed. */
-  record(input: RecordInput): boolean {
-    const { tabId, frameId, url, contentType, documentId } = input;
+  /** Return true on a change. If a new entry needs verification, defer it
+   * to the caller and don't store or promote its tab until verified. */
+  record(input: RecordInput, verify?: () => void): boolean {
+    const { tabId, frameId, url, contentType, documentId, size } = input;
     if (!validId(tabId) || !validId(frameId)) return false;
     const kind = classifyMedia(url, contentType);
     if (!kind) return false;
 
     const frames = this.tabs.get(tabId) ?? new Map<number, RegistryEntry[]>();
     const prev = frames.get(frameId) ?? [];
+    const ct = contentType?.slice(0, 200);
+    const add = adds(prev, kind, url, ct, documentId, size);
+    if (add && verify) {
+      verify();
+      return false;
+    }
     const tabMoved = touch(this.tabs, tabId, frames, MAX_TABS);
     const moved = touch(frames, frameId, prev, MAX_FRAMES_PER_TAB) || tabMoved;
 
-    const ct = contentType?.slice(0, 200);
-    // A live playlist refresh (often video and audio playlists in turn) or an MP4 range request
-    // repeats a URL the frame already has: nothing to store unless the order above moved.
-    // The list order is first seen.
-    if (prev.some((e) => e.url === url && e.contentType === ct && e.documentId === documentId)) return moved;
-    // An .mp4 under a known playlist's folder is one of its fMP4 segments (fileSequence12.mp4), not a video.
-    // Only a playlist of the same document claims it: another document's playlist is not this page's.
+    // Nothing to store unless the order above moved. The list order is first seen.
+    if (!add) return moved;
     const same = (e: RegistryEntry): boolean => e.documentId === documentId;
-    if (kind === 'mp4' && prev.some((e) => e.kind === 'hls' && same(e) && isUnderPlaylist(url, e.url))) return moved;
     // A new observation replaces only this document's entry for the URL. Another document's stays: a
     // late response of the page before must not take the open page's entry, which get() serves only
     // to its own document. A reload's new document gets its own entry.
     const list = prev.filter((e) => e.url !== url || !same(e));
-    list.unshift({ url, kind, contentType: ct, documentId });
+    list.unshift({ url, kind, contentType: ct, documentId, size: size ?? prev.find((e) => e.url === url && same(e))?.size });
     // Over the cap a playlist goes last: it is the best source a frame has. Which document is the
     // open one is not known here (a late response of the page before records too), so the oldest MP4
     // or DASH entry of a document other than this one goes first, then the oldest MP4 or DASH entry,
     // then the oldest entry of another document, then the oldest entry.
     while (list.length > MAX_PER_FRAME) {
-      let i = list.findLastIndex((e) => !same(e) && e.kind !== 'hls');
-      if (i < 0) i = list.findLastIndex((e) => e.kind !== 'hls');
-      if (i < 0) i = list.findLastIndex((e) => !same(e));
-      list.splice(i < 0 ? -1 : i, 1);
+      // Preserve HLS first, then prefer the current document. A tie evicts the oldest.
+      const ranks = list.map((e) => (e.kind === 'hls' ? 2 : 0) + +same(e));
+      list.splice(ranks.lastIndexOf(Math.min(...ranks)), 1);
     }
     frames.set(frameId, list);
     return true;
@@ -126,6 +129,7 @@ export class MediaRegistry {
           score: KIND_SCORE[e.kind] + (MAX_PER_FRAME - i) / (MAX_PER_FRAME + 1),
         };
         if (e.contentType) c.contentType = e.contentType;
+        if (e.size) c.size = e.size;
         return c;
       })
       .sort((a, b) => b.score - a.score);
@@ -162,12 +166,13 @@ export class MediaRegistry {
       for (const frame of rows(frames)) {
         const [frameId, entries] = rows(frame);
         if (!validId(tabId) || !validId(frameId)) continue;
-        for (const e of [...rows(entries)].reverse()) {
-          const { url, contentType, documentId } = (e ?? {}) as Record<string, unknown>;
+        for (const e of rows(entries).toReversed()) {
+          const { url, contentType, documentId, size } = (e ?? {}) as Record<string, unknown>;
           if (typeof url === 'string') reg.record({
             tabId, frameId, url,
             contentType: typeof contentType === 'string' ? contentType : undefined,
             documentId: typeof documentId === 'string' && documentId.length <= MAX_DOC_ID ? documentId : undefined,
+            size: validId(size) ? size : undefined,
           });
         }
       }
@@ -177,6 +182,16 @@ export class MediaRegistry {
 }
 
 /** Only non-root folders can claim MP4 segments. Both URLs passed classifyMedia. */
+/**
+ * False when the document's list already covers this request: a live playlist refresh (often video and
+ * audio playlists in turn) or an MP4 range request repeats a URL, and an .mp4 under a playlist's folder is
+ * one of its fMP4 segments (fileSequence12.mp4), not a video. Another document's playlist is not this page's.
+ */
+function adds(prev: RegistryEntry[], kind: MediaKind, url: string, ct: string | undefined, documentId?: string, size?: number): boolean {
+  return !prev.some((e) => e.documentId === documentId &&
+    ((e.url === url && e.contentType === ct && (!size || e.size === size)) || (kind === 'mp4' && e.kind === 'hls' && isUnderPlaylist(url, e.url))));
+}
+
 function isUnderPlaylist(url: string, playlist: string): boolean {
   const folder = new URL('.', playlist);
   return folder.pathname !== '/' && url.startsWith(folder.href);

@@ -1,12 +1,11 @@
 /**
  * The real Momentsnip content code on a small fake video site, without extension
  * APIs, for visual checks in a normal tab (npm run demo, then /demo/).
- * ?v=mp4|hls|blob|drm|two|none picks the page; ?handoff=<url> shows the hand-off
+ * ?v=mp4|hls|blob|drm|two|none picks the page; ?handoff=1 shows the hand-off
  * button after a save; ?host=<name> pretends to be another host (e.g. blocked.localhost).
  */
 import { ClipError, type SourceCandidate } from '../src/shared/contracts';
 import { clipSection } from '../src/engine/clip';
-import { createRecorder } from '../src/record/recorder';
 import type { ControllerDeps } from '../src/content/deps';
 import { activatePicker, showNoVideoNotice } from '../src/content/picker';
 import { saveBlob } from '../src/content/save';
@@ -21,7 +20,8 @@ const q = new URLSearchParams(location.search);
 const page = q.get('v') ?? 'mp4';
 const media = (name: string): string => new URL(`/media/${name}`, location.href).href;
 const HLS_URL = media('hls-fmp4/index.m3u8');
-const handoffUrl = q.get('handoff') ?? '';
+// Always this address, never one from the page's own link.
+const handoffUrl = q.get('handoff') ? 'http://localhost:8096' : '';
 
 const stage = document.getElementById('stage')!;
 const about = document.getElementById('about')!;
@@ -79,7 +79,7 @@ switch (page) {
     break;
   }
   case 'blob': {
-    about.textContent = 'MediaSource from extension-less URLs: nothing to copy, so Momentsnip records in real time.';
+    about.textContent = 'MediaSource from extension-less URLs: nothing to copy, and Momentsnip says so.';
     void playOpaque(addVideo('main')).catch((e: unknown) => (about.textContent = String(e)));
     break;
   }
@@ -119,10 +119,9 @@ const deps: ControllerDeps = {
     throw new ClipError('unsupported');
   },
   openHandoff: () => {
-    if (handoffUrl) window.open(handoffUrl.replace(/\/+$/, '') + '/editor', '_blank', 'noopener');
+    if (handoffUrl) window.open(handoffUrl + '/editor', '_blank', 'noopener');
   },
-  recorder: createRecorder(),
-  saveBlob: (blob, filename) => saveBlob(blob, filename),
+  saveBlob: async (blob, filename) => void (await saveBlob(blob, filename)),
   pageTitle: () => document.title,
   hostname: () => q.get('host') ?? location.hostname,
 };

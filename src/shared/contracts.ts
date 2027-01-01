@@ -33,6 +33,9 @@ export const IS_E2E: boolean = typeof __PC_E2E__ === 'undefined' ? false : __PC_
 // Limits (REQUIREMENTS §2, §5)
 // ---------------------------------------------------------------------------
 
+/** Esc typed in one of these belongs to the page (DESIGN §6: never from page inputs or dialogs). */
+export const PAGE_ESC = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),dialog,[role=dialog],[role=alertdialog]';
+
 export const MAX_FAST_CLIP = 600;
 
 export const LIMITS = {
@@ -40,8 +43,7 @@ export const LIMITS = {
   minClip: 1,
   /** Longest fast-copy clip, seconds. */
   maxFastClip: MAX_FAST_CLIP,
-  /** Longest real-time recording, seconds. */
-  maxRecordClip: 300,
+
   /** Default selection length when the bar opens, seconds. */
   defaultClip: 30,
   /** A video must be at least this big on screen to be eligible. */
@@ -89,6 +91,8 @@ export interface SourceCandidate {
   kind: SourceKind;
   from: SourceOrigin;
   contentType?: string;
+  /** Bytes in the whole file, as the server told the player ("Work on all sites" only). */
+  size?: number | undefined;
   /** Higher is more likely to be the playing video. */
   score: number;
 }
@@ -106,7 +110,7 @@ export interface HlsProbe {
   live: boolean;
   /** Heights of the variants in a master playlist, descending, deduplicated. */
   heights: number[];
-  /** True when any key tag uses a method other than NONE or AES-128. */
+  /** True when any key tag uses a method other than NONE (AES-128 included): encrypted media is never copied. */
   protected: boolean;
   /** Segment boundaries of a media playlist, seconds, ascending. */
   segments: number[];
@@ -119,11 +123,15 @@ export interface HlsProbe {
   endSequence: number;
 }
 
-export type ClipMode = 'fast' | 'record';
+/** `none`: no file of this video has been found that Momentsnip can copy. */
+export type ClipMode = 'fast' | 'none';
 
 export type StopReason =
   | 'drm'
   | 'blocked-host'
+  | 'blocked-player'
+  | 'offscreen'
+  | 'interrupted-player'
   | 'no-video'
   | 'too-small'
   | 'needs-all-sites';
@@ -133,8 +141,15 @@ export type StopReason =
 // ---------------------------------------------------------------------------
 
 export interface EngineRequest {
+  /** `mp4` is any single file: MP4, MOV or WebM, also a blob: file the page made (page engine only). */
   url: string;
-  kind: 'hls' | 'mp4';
+  kind: 'hls' | 'mp4' | 'dash';
+  /** The file of an <audio> element in step with the video, used when `url` holds no sound. */
+  soundUrl?: string;
+  /** The player has decoded sound, so a copy without any would be wrong. */
+  heard?: true;
+  /** Seconds the player's video lasts, when nothing else ties `url` to it: a file of another length is refused. */
+  length?: number;
   start: number;
   end: number;
   /** Pick the best HLS variant at or under this height. Omit for the highest. */
@@ -145,6 +160,10 @@ export interface EngineRequest {
    * playlist through that segment, so a window that slid in between does not shift the clip.
    */
   anchor?: { sequence: number; time: number };
+  /** The player opened `url` itself, so its own request says how long that file is. For a copy outside the page. */
+  direct?: true;
+  /** Bytes in the file the player opened. The worker fills it in for `direct`. */
+  size?: number;
 }
 
 export interface EngineInfo {
@@ -154,6 +173,13 @@ export interface EngineInfo {
   height: number | null;
   /** Bytes fetched from the network, when the engine could count them. */
   bytesFetched: number | null;
+  /**
+   * The file itself starts on the chosen frame: 'copy' (a key frame lies there, or at most 0.1 s before it) or
+   * 'encoded' (the picture was encoded again). Absent when it starts earlier, with `lead` hidden seconds.
+   */
+  exact?: 'copy' | 'encoded';
+  /** Seconds before the start that a copied file still holds, hidden from players by its edit list. */
+  lead?: number;
 }
 
 export interface EngineResult {
@@ -168,18 +194,33 @@ export const LOCAL_ADDRESS = 'pc:local-address';
 /**
  * Fixed `ClipError.message` values the engine uses when one code needs two
  * different user sentences. They cross the page / worker / offscreen
- * boundaries unchanged, so compare against these, never against translated text.
+ * boundaries unchanged, so compare against these, never against translated text. An enum, not an object: the build
+ * writes each value where it is used, and no bundle carries the ones it never names.
  */
-export const ENGINE_MSG = {
+export enum ENGINE_MSG {
   /** code 'blocked': the target is a loopback, private or link-local address (extension-context copy only). */
-  localAddress: LOCAL_ADDRESS,
+  localAddress = 'pc:local-address',
   /** code 'too-large': "download the whole file" was chosen and the whole file is over the limit. */
-  wholeFileTooLarge: 'pc:whole-file-too-large',
+  wholeFileTooLarge = 'pc:whole-file-too-large',
   /** code 'unknown': a live window moved on so far that the chosen section can no longer be cut exactly. */
-  liveMoved: 'pc:live-moved',
+  liveMoved = 'pc:live-moved',
   /** code 'unknown': the live playlist of the chosen quality listed no segment, so the range could not be placed on it. */
-  qualityUnchecked: 'pc:quality-unchecked',
-} as const;
+  qualityUnchecked = 'pc:quality-unchecked',
+  /** code 'unsupported': the player was heard, but no file Momentsnip can read holds its sound. */
+  noSound = 'pc:no-sound',
+  /** code 'unsupported': the file is not as long as the video the player shows, so it is another one. */
+  otherLength = 'pc:other-length',
+  /** code 'unsupported': the section runs across a change of the stream's setup, such as into a stitched-in ad. */
+  mixedParts = 'pc:mixed-parts',
+  /** code 'unsupported': the file shows another picture than the player did at the same moment. */
+  otherPicture = 'pc:other-picture',
+  /** code 'unsupported': the page's list of requests has gaps, and nothing else says that this file is the video's. */
+  unsure = 'pc:unsure',
+  /** code 'unsupported': the site put another file at this address after the player read it. */
+  changed = 'pc:changed',
+  /** code 'unsupported': nothing could be compared with the player: neither its picture nor its file. */
+  unchecked = 'pc:unchecked',
+}
 
 /**
  * Seconds a live range may reach past the playlist it is cut from and still count as inside it: float
@@ -195,13 +236,19 @@ export type ClipErrorCode =
   | 'drm' // protected stream found while reading
   | 'cancelled'
   | 'too-large'
-  | 'interrupted' // recording only: tab hidden, source changed, ad started
   | 'blocked' // the media URL, a variant, a segment or a redirect target is on BLOCKED_HOSTS (R8)
   | 'refused' // the media server answered 401/403/404/410: retrying as-is cannot work
   | 'stale' // the extension was updated or reloaded under this page: only a page reload helps
   | 'unknown';
 
 export class ClipError extends Error {
+  /**
+   * content/engine.js is its own bundle with its own copy of this class, and errors cross both ways: a page
+   * reader handed to the engine throws the bar's. So one is known by its name, whichever copy made it.
+   */
+  static override [Symbol.hasInstance](e: unknown): boolean {
+    return (e as Error | null)?.name === 'ClipError';
+  }
   readonly code: ClipErrorCode;
   constructor(code: ClipErrorCode, message?: string) {
     super(message ?? code);
@@ -210,17 +257,10 @@ export class ClipError extends Error {
   }
 }
 
-/**
- * Any thrown value as a ClipError. content/engine.js is its own bundle with its own ClipError
- * class, so its errors are matched by name and code, not instanceof. An abort is 'cancelled'.
- */
+/** Any thrown value as a ClipError. An abort is 'cancelled'. */
 export function toClipError(e: unknown): ClipError {
   if (e instanceof ClipError) return e;
-  const name = (e as { name?: unknown } | null)?.name;
-  const code = (e as { code?: unknown } | null)?.code;
-  const message = e instanceof Error ? e.message : String(e);
-  if (name === 'ClipError' && typeof code === 'string') return new ClipError(code as ClipErrorCode, message);
-  return new ClipError(name === 'AbortError' ? 'cancelled' : 'unknown', message);
+  return new ClipError((e as Error | null)?.name === 'AbortError' ? 'cancelled' : 'unknown', e instanceof Error ? e.message : String(e));
 }
 
 export interface EngineRunOptions {
@@ -232,10 +272,62 @@ export interface EngineRunOptions {
    * the whole file and trim it. Without this the engine throws 'no-range'.
    */
   allowFullDownload?: boolean;
+  /** Given for a file that was worked out from the page's requests: it must show what the player shows. */
+  check?: PictureCheck;
+}
+
+/** A player's picture, small, and when it showed it. */
+export interface Shot {
+  time: number;
+  picture: CanvasImageSource;
+}
+
+/** What a player showed (src/engine/same.ts), the newest first. */
+export interface Look {
+  readonly shots: readonly Shot[];
+  shoot(): Shot | undefined;
+  playing(): boolean;
+}
+
+/**
+ * What a file's bytes were when the bar first read them. The index of an MP4 lists every sample's size, so another cut,
+ * another sound or another film at the same address does not have the same one.
+ */
+export interface FileMarks {
+  /** A short sum of each full piece of the file read so far, by its number. */
+  pieces: Map<number, number>;
+  /** Bytes in the whole file, when the server says. */
+  size?: number | undefined;
+  /** Something of it was compared with a later read, and was the same. */
+  met?: boolean;
+}
+
+/** Reads small pictures of a finished video at times on the player's clock. Null when there is none. */
+export interface FrameReader {
+  (time: number): Promise<CanvasImageSource | null>;
+  /** Reads the file's index, and resolves with what it was. */
+  marks?(): Promise<FileMarks>;
+}
+
+export interface PictureCheck {
+  look: Look;
+  /** The strip's own reader of the same file. */
+  frames?: (time: number) => Promise<CanvasImageSource | null>;
+  /** What that reader found in the file when the bar opened. */
+  marks?: Promise<FileMarks | undefined> | undefined;
+  /** The file is at the player's own address. What stands there now may still be another. */
+  direct?: boolean;
+  /** Where the section starts on the player's clock. */
+  start: number;
+  /** What the page asked for already says that this file is the video's. */
+  sure: boolean;
 }
 
 /** Extra engine options for the extension-context copy (the offscreen document). */
 export interface ExtEngineRunOptions extends EngineRunOptions {
+  maxOutputBytes?: number;
+  /** What the file at `url` was before: another one is refused. */
+  marks?: FileMarks | undefined;
   fetchFn?: typeof fetch;
   /**
    * Refuse loopback, private, link-local and .localhost targets, which the page itself could not read.
@@ -247,31 +339,80 @@ export interface ExtEngineRunOptions extends EngineRunOptions {
 
 /** What `content/engine.js` installs on the global of the page's isolated world and of the offscreen document. */
 export interface MomentsnipEngine {
+  /** The DASH manifest `video` plays (src/detect/dash.ts). It is here because the bar's bundle has no room for it. */
+  findDash?(cands: SourceCandidate[], video: HTMLVideoElement, fetchFn: typeof fetch, signal: AbortSignal): Promise<(HlsProbe & { url: string }) | null>;
+  /** Reads a playlist (src/detect/hls-probe.ts). It is here because the bar's bundle has no room for it. */
+  readHls?(url: string, fetchFn: typeof fetch, signal?: AbortSignal, maxHeight?: number): Promise<import('../detect/hls-probe').ParsedHls>;
   clip(req: EngineRequest, opts?: ExtEngineRunOptions): Promise<EngineResult>;
+  /** Pictures of what `video` shows, for `check`. With a signal, it keeps some until that aborts. */
+  look?(video: HTMLVideoElement, signal?: AbortSignal): Look;
+  /** The page's list of requests does not hold all of them. */
+  gaps?(): boolean;
+  /** Hands a finished clip to Chrome's downloads, from the page (src/content/save.ts). Resolves with its blob URL. */
+  save?(blob: Blob, filename: string): Promise<string>;
+  /** Small pictures of a finished video at times on the player's clock, for the strip. Null when there is none. */
+  frames?(req: Pick<EngineRequest, 'url' | 'kind' | 'length'>, opts?: ExtEngineRunOptions): FrameReader;
+  /** This page's saves, in line (src/engine/queue.ts). It is here because the bar's bundle has no room for it. */
+  queue?: SaveQueue;
 }
+
+/** What a save produced: the file name, and whether Chrome reported the download complete. */
+export type Saved = {
+  filename: string;
+  confirmed?: true;
+  note?: string;
+  /** The bar stops showing `note`: the page keeps it from here on. `closed`: because the user closed the bar. */
+  keep?(closed?: boolean): void;
+};
+
+export interface QueueJob {
+  /** The file it will make. */
+  name: string;
+  seconds: number;
+  /** Runs at once, beside the line and not in the list: a live window slides on, so its save never waits. */
+  now?: boolean;
+  /** Can run again: "Try again" in the panel calls it anew. */
+  run(onProgress: (fraction: number) => void, signal: AbortSignal): Promise<Saved>;
+  ctrl: AbortController;
+  /** Below 0: it waits for the one before it. */
+  onProgress(fraction: number): void;
+  /** The bar still shows this save, so the bar says how it ended. */
+  shown(): boolean;
+  /** It failed: `hold` puts it back in the list, for a bar that closes on the failure. */
+  onFail?(hold: () => void): void;
+}
+
+export interface SaveQueue {
+  add(job: QueueJob): Promise<Saved>;
+  /** Told how many saves wait or run, or -1 when only failed ones are left. */
+  onSize?: (n: number) => void;
+}
+
+/** The panel (popup/queue.html) opens this port to every frame of its tab. */
+export const QUEUE_PORT = 'pc-queue';
+
+export interface QueueRow {
+  id: string;
+  name: string;
+  seconds: number;
+  state: 'waiting' | 'saving' | 'saved' | 'failed';
+  fraction: number;
+  error?: ClipErrorCode;
+  confirmed?: true;
+  /** What the file holds besides the section. Kept only while nothing else has shown it. */
+  note?: string;
+}
+/** One frame's list. */
+export type QueueView = { from: string; rows: QueueRow[]; /** Seconds to go, once known. */ left?: number };
+export type QueueAsk = { do: 'remove' | 'retry'; id: string } | { do: 'clear' };
 
 export const ENGINE_GLOBAL = '__momentsnipEngine';
-
-// ---------------------------------------------------------------------------
-// Recorder (real-time fallback)
-// ---------------------------------------------------------------------------
-
-export interface RecordResult {
-  blob: Blob;
-  mime: string; // e.g. "video/webm;codecs=vp9,opus"
-  /** Seconds actually recorded. */
-  duration: number;
-}
-
-export interface Recorder {
-  record(video: HTMLVideoElement, range: ClipRange, opts?: EngineRunOptions): Promise<RecordResult>;
-}
 
 // ---------------------------------------------------------------------------
 // Clip bar UI
 // ---------------------------------------------------------------------------
 
-export type BarActionId = 'record-instead' | 'retry' | 'continue-full-download' | 'open-handoff' | 'dismiss';
+export type BarActionId = 'open-player' | 'retry' | 'continue-full-download' | 'open-handoff' | 'open-settings' | 'dismiss' | 'reload';
 
 export interface BarAction {
   id: BarActionId;
@@ -282,15 +423,19 @@ export interface BarAction {
 
 export type BarState =
   | { kind: 'ready' }
-  | { kind: 'saving'; fraction: number }
-  | { kind: 'recording'; fraction: number }
+  | { kind: 'saving'; /** Below 0: waiting for the save before it. */ fraction: number; /** Another section may be marked meanwhile. */ free?: boolean }
+
   /** `confirmed`: Chrome reported the download complete (the extension saved it). Without it the page only
    *  handed the file to the browser, which says nothing about how the download ends. */
-  | { kind: 'saved'; filename: string; actions: BarAction[]; confirmed?: true }
+  | { kind: 'saved'; filename: string; actions: BarAction[]; confirmed?: true; note?: string }
   | { kind: 'notice'; tone: 'info' | 'warn' | 'error'; message: string; actions: BarAction[] }
-  | { kind: 'stop'; reason: StopReason; message: string };
+  | { kind: 'stop'; reason: StopReason; message: string; actions?: BarAction[] };
 
 export interface BarModel {
+  /** No file to copy yet, and the search for one is still running. */
+  checkingSource?: boolean;
+  /** A picture of the source at a time, for players whose file a second element cannot open. */
+  frames?: (time: number) => Promise<CanvasImageSource | null>;
   /** Selectable window, seconds. */
   windowStart: number;
   windowEnd: number;
@@ -304,11 +449,9 @@ export interface BarModel {
   played: TimeSpan[];
   /**
    * Already-localized detail for the mode chip, without the mode name:
-   * "MP4 · 360p", "HLS · 1080p", or "30 s takes 30 s" when recording. May be empty.
+   * "MP4 · 360p", "HLS · 1080p". Empty when there is nothing to copy.
    */
   modeDetail: string;
-  /** Intrinsic picture exceeds the pixel count of a 1080p frame. */
-  highResolution?: boolean;
   /** True while "Play selection" is playing: the control shows Pause and stops it. */
   playingSelection?: boolean;
   marks: TimelineMarks;
@@ -316,8 +459,12 @@ export interface BarModel {
   heights: number[];
   /** Selected height, or null for "best". */
   height: number | null;
-  /** Longest range allowed in the current mode, seconds. */
+  /** Longest range allowed, seconds. */
   maxClip: number;
+  /** Saves of this page that wait or run, whichever bar asked for them; -1 when only failed ones are left. */
+  waiting?: number;
+  /** "Work on all sites" is on: the Clip button on videos exists, so its settings mean something. */
+  allSites?: boolean;
   /** Whether a Tiltup address is set (builds with the hand-off only). */
   handoff?: boolean;
 }
@@ -325,13 +472,15 @@ export interface BarModel {
 export type RangeEdge = 'start' | 'end' | 'both';
 
 export interface BarCallbacks {
+  /** Attribute a temporary thumbnail seek to the bar, without changing the selection. */
+  onFrameSeek?(time: number): void;
   /**
    * The user moved the range. `phase: 'drag'` fires continuously (use it for
    * the live seek preview); `'commit'` fires once when the gesture ends.
    */
   onRangeChange(range: ClipRange, edge: RangeEdge, phase: 'drag' | 'commit'): void;
   onSave(): void;
-  /** Cancel a running save/recording. */
+  /** Cancel a running save. */
   onCancel(): void;
   onClose(): void;
   onAction(id: BarActionId): void;
@@ -361,7 +510,9 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = { handoffUrl: '' };
-export const POWER: chrome.permissions.Permissions = { origins: ['<all_urls>'], permissions: ['webRequest', 'downloads'] };
+// webRequest is required, so its listener can be attached as soon as <all_urls> is granted, without a restart
+// (attachRequestListener in background/power.ts); it adds no install warning.
+export const POWER: chrome.permissions.Permissions = { origins: ['<all_urls>'], permissions: ['downloads'] };
 
 export const SETTINGS_KEY = 'pc.settings';
 
@@ -393,6 +544,11 @@ export type ToWorker =
   | { type: 'pc/inject-engine' }
   /** Media URLs the worker saw for the sender's tab+frame (empty unless "Work on all sites" is on). */
   | { type: 'pc/registry-get' }
+  | { type: 'pc/open-settings' }
+  /** The sending frame, in a tab of its own: a player the page around it keeps from saving. */
+  | { type: 'pc/open-player' }
+  /** Did Chrome take this download? Only a build with all sites on may ask; without it the answer is yes. */
+  | { type: 'pc/landed'; url: string }
   | { type: 'pc/status' }
   /**
    * Content (boot.js Clip pill) only: inject the picker into the sender's frame and activate it.
@@ -409,13 +565,19 @@ export type ToWorker =
    * show pills from the same activation. The worker sends `pc/cancel-picking` to the tab's frames,
    * so a leftover pill elsewhere cannot open a second bar.
    */
-  | { type: 'pc/picked' };
+  | { type: 'pc/picked' }
+  /** Content only: how many saves this page still has. The toolbar button shows it, and opens the list while there are any. */
+  | { type: 'pc/queue'; n: number };
 
 export interface WorkerReplies {
   'pc/inject-engine': { ok: true } | { ok: false; error: string };
   'pc/registry-get': { candidates: SourceCandidate[] };
+  'pc/open-settings': { ok: boolean };
+  'pc/open-player': { ok: boolean };
+  'pc/landed': { ok: boolean };
   'pc/status': { allSites: boolean; settings: Settings; target: string };
   'pc/activate-frame': { ok: boolean; error?: string };
+  'pc/queue': { ok: true };
   'pc/power-changed': { allSites: boolean };
   'pc/open-handoff': { ok: boolean };
   'pc/picked': { ok: true };
@@ -456,7 +618,7 @@ export type ToContent =
    * Top frame only: no frame found an eligible video. The picker chooses the
    * sentence ('needs-all-sites' when the page has iframes and all-sites is off).
    */
-  | { type: 'pc/notice'; reason: 'no-video'; /** Videos found in any frame that were too small to clip. */ tooSmall?: number }
+  | { type: 'pc/notice'; reason: 'no-video'; targeted?: boolean; /** Videos found in any frame that were too small to clip. */ tooSmall?: number }
   | { type: 'pc/ping' }
   /** End picking in this frame (a pill was chosen in another frame); an open bar is left alone. */
   | { type: 'pc/cancel-picking' };
@@ -500,6 +662,8 @@ export type ToOffscreen =
       allowFullDownload?: boolean;
       /** The requesting page is itself on a local host, so local media targets are allowed (dev, e2e). */
       allowLocal?: boolean;
+      /** Asked for in a private window: nothing about it is noted. */
+      quiet?: boolean;
     }
   | { target: 'offscreen'; type: 'cancel'; id: string }
   | { target: 'offscreen'; type: 'revoke'; url: string };
@@ -520,7 +684,7 @@ export function isBlockedHost(hostname: string, blocked: readonly string[] = BLO
 
 /**
  * True when `url` (absolute, any scheme) points at a blocked host. Every place
- * that is about to read or record media checks the media URL with this, not
+ * that is about to read media checks the media URL with this, not
  * only the page's own hostname. Unparseable input is not blocked.
  */
 export function isBlockedUrl(url: string | undefined, blocked: readonly string[] = BLOCKED_HOSTS): boolean {
@@ -532,27 +696,16 @@ export function isBlockedUrl(url: string | undefined, blocked: readonly string[]
 }
 
 /**
- * True for a literal loopback, private, link-local or unspecified IP address, and for
- * localhost and *.localhost. Names that only resolve to such an address are not caught.
+ * True for a literal loopback, private, shared (100.64/10, as Tailscale uses), link-local or unspecified
+ * IP address, and for names only a local network has: no dot, .localhost, .local, .lan, .internal, .home.arpa.
+ * A public name that resolves to such an address is not caught.
  */
 export function isLocalHost(hostname: string): boolean {
-  const h = hostname.toLowerCase().replace(/\.+$/, '').replace(/^\[|\]$/g, '');
-  if (h === 'localhost' || h.endsWith('.localhost')) return true;
-  const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
-  if (v4) return localV4Prefix(Number(v4[1]), Number(v4[2]));
-  if (!h.includes(':')) return false;
-  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
-  if (mapped) {
-    const hi = parseInt(mapped[1]!, 16);
-    return localV4Prefix(hi >> 8, hi & 255);
-  }
-  return h === '::' || h === '::1' || /^f[cd]/.test(h) || /^fe[89ab]/.test(h);
+  return LOCAL_HOST.test(hostname.toLowerCase().replace(/\.+$|[[\]]/g, ''));
 }
-
-// The blocked IPv4 ranges depend only on the first two octets, including IPv4 mapped into IPv6.
-function localV4Prefix(a: number, b: number): boolean {
-  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
-}
+// In order: IPv4; the same ranges in hex, inside IPv6 (mapped, or behind NAT64); IPv6; a name without a dot;
+// a name under a local ending.
+const LOCAL_HOST = /^((0|10|127|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])|169\.254|172\.(1[6-9]|2\d|3[01])|192\.168)\.[\d.]+|(::ffff|64:ff9b:):(..?|a..|7f..|64[4-7].|a9fe|ac1.|c0a8):.*|::1?|f(c|d|e[89ab]).*:.*|[^.:]+|(.+\.)?(localhost|local|lan|internal|home\.arpa))$/;
 
 /** isLocalHost for an absolute URL. Unparseable input is not local. */
 export function isLocalUrl(url: string): boolean {

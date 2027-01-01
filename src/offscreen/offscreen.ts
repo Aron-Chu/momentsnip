@@ -5,7 +5,6 @@ import {
   ClipError,
   ENGINE_GLOBAL,
   toClipError,
-  type EngineRequest,
   type FromOffscreen,
   type MomentsnipEngine,
   type ToOffscreen,
@@ -24,7 +23,7 @@ const send = (msg: FromOffscreen): void => {
 const offscreenFetch: typeof fetch = (input, init) =>
   fetch(input, { ...init, credentials: 'omit', redirect: 'error' });
 
-async function run(id: string, req: EngineRequest, allowFullDownload: boolean, allowLocal: boolean): Promise<void> {
+async function run({ id, req, allowFullDownload = false, allowLocal }: ToOffscreen & { type: 'clip' }): Promise<void> {
   jobs.get(id)?.abort();
   const ctrl = new AbortController();
   jobs.set(id, ctrl);
@@ -39,7 +38,8 @@ async function run(id: string, req: EngineRequest, allowFullDownload: boolean, a
       refuseLocal: !allowLocal,
       onProgress: (fraction) => send({ source: 'offscreen', type: 'progress', id, fraction }),
     });
-    send({ source: 'offscreen', type: 'done', id, blobUrl: URL.createObjectURL(result.blob), info: result.info });
+    const blobUrl = URL.createObjectURL(result.blob);
+    send({ source: 'offscreen', type: 'done', id, blobUrl, info: result.info });
   } catch (e) {
     const err = toClipError(e);
     send({ source: 'offscreen', type: 'error', id, code: err.code, message: err.message });
@@ -52,7 +52,7 @@ export function onWorkerMessage(msg: unknown, sender: chrome.runtime.MessageSend
   if (sender.id !== chrome.runtime.id || sender.tab || sender.url !== WORKER_URL) return;
   const m = msg as ToOffscreen | null;
   if (!m || typeof m !== 'object' || m.target !== 'offscreen') return;
-  if (m.type === 'clip') void run(m.id, m.req, m.allowFullDownload === true, m.allowLocal === true);
+  if (m.type === 'clip') void run(m);
   else if (m.type === 'cancel') jobs.get(m.id)?.abort();
   else if (m.type === 'revoke' && typeof m.url === 'string' && m.url.startsWith(OWN_BLOB_PREFIX)) URL.revokeObjectURL(m.url);
 }

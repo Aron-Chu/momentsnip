@@ -7,7 +7,11 @@ describe('timeToken', () => {
     expect(timeToken(300)).toBe('5m00s');
     expect(timeToken(5)).toBe('0m05s');
     expect(timeToken(3723)).toBe('1h02m03s');
-    expect(timeToken(269.6)).toBe('4m30s');
+    expect(timeToken(269.6)).toBe('4m29.600s');
+    expect(timeToken(59.9999)).toBe('1m00s');
+    expect(timeToken(3600.002)).toBe('1h00m00.002s');
+    expect(clipFilename({title: 'X', start: 27.662, end: 33.645, ext: 'mp4'}))
+      .toBe('clip-x-0m27.662s-0m33.645s.mp4');
   });
   it('survives odd input', () => {
     expect(timeToken(NaN)).toBe('0m00s');

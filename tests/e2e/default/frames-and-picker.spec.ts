@@ -248,6 +248,25 @@ test('pills in the top page and in a frame: Esc in the top page removes pills an
   await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Home');
 });
 
+for (const layout of ['two players', 'page and frame'] as const) {
+  test(`a repeat activation, then Esc, gives focus back where it was before the first (${layout})`, async () => {
+    const page = await session.context.newPage();
+    if (layout === 'two players') await openTwoVideos(page);
+    else await openWatchParty(page);
+    // Without scrolling: the two players stay where openTwoVideos put them.
+    await page.evaluate(() => document.querySelector<HTMLElement>('header a')!.focus({ preventScroll: true }));
+    for (let i = 0; i < 2; i++) {
+      expect(await activate(session, page)).toEqual({ ok: true });
+      await expect.poll(async () => (await countEverywhere(page, 'momentsnip-pill')).total).toBe(2);
+      await expect.poll(() => focusedPill(page)).toBe('Clip video 1 of 2');
+    }
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await countEverywhere(page, 'momentsnip-pill')).total).toBe(0);
+    expect((await countEverywhere(page, 'momentsnip-bar')).total).toBe(0);
+    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Home');
+  });
+}
+
 test('pills across frames have different accessible names: "Clip video 1 of 2" and "Clip video 2 of 2"', async () => {
   const page = await session.context.newPage();
   const child = await openWatchParty(page);

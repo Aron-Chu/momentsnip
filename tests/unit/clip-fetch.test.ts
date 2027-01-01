@@ -8,6 +8,7 @@ import {
   BlobSink,
   capRange,
   clipSection,
+  compareBytes,
   hasProtectedKey,
   MAX_RANGE_BYTES,
   noteSegments,
@@ -16,7 +17,7 @@ import {
   type ClipSectionOptions,
 } from '../../src/engine/clip';
 import { UrlSource } from 'mediabunny';
-import { ClipError, ENGINE_MSG, isLocalHost, type ClipErrorCode, type EngineRequest } from '../../src/shared/contracts';
+import { ClipError, ENGINE_MSG, isLocalHost, type ClipErrorCode, type EngineRequest, type FileMarks } from '../../src/shared/contracts';
 
 const PLAYLIST = (segment: string): string =>
   ['#EXTM3U', '#EXT-X-TARGETDURATION:4', '#EXT-X-PLAYLIST-TYPE:VOD', '#EXTINF:4,', segment, '#EXT-X-ENDLIST', ''].join('\n');
@@ -100,6 +101,63 @@ it('aborts a stalled media request before headers and offers a network retry', a
   }
 });
 
+describe('a file that changed since the bar read it', () => {
+  const bytes = (n: number, seed = 1) => Uint8Array.from({ length: n }, (_, i) => (i * 31 + seed * (i >> 5)) & 255);
+  /** Feeds `file` from `at` on, in chunks of `step`. True once a piece differs. */
+  const feed = (marks: FileMarks, file: Uint8Array, at: number, step: number, grow = false): boolean => {
+    const see = compareBytes(marks, at, grow);
+    for (let i = at; i < file.length; i += step) if (see(file.subarray(i, i + step))) return true;
+    return see();
+  };
+
+  it('knows the same bytes wherever a read starts and however they arrive', () => {
+    const file = bytes(5000);
+    const marks: FileMarks = { pieces: new Map() };
+    expect(feed(marks, file, 0, 700, true)).toBe(false);
+    expect(marks.pieces.size).toBe(5); // four full pieces and the end
+    for (const [at, step] of [[0, 1], [0, 5000], [100, 333], [4096, 64]] as const) {
+      const again: FileMarks = { pieces: marks.pieces };
+      expect(feed(again, file, at, step)).toBe(false);
+      expect(again.met).toBe(true);
+    }
+  });
+
+  it('sees one changed byte in any piece, the short last one included, and says nothing about what it never read', () => {
+    const file = bytes(5000);
+    const marks: FileMarks = { pieces: new Map() };
+    feed(marks, file, 0, 700, true);
+    for (const at of [0, 1023, 1024, 4095, 4999]) {
+      const other = file.slice();
+      other[at]! ^= 1;
+      expect(feed({ pieces: marks.pieces }, other, 0, 700)).toBe(true);
+    }
+    const part: FileMarks = { pieces: new Map() };
+    expect(feed(part, file, 4090, 900)).toBe(false);
+    expect(part.met).toBeUndefined();
+    expect(part.pieces.size).toBe(0);
+  });
+
+  const serve = (file: Uint8Array, seeSize = true) => fakeFetch((_url, init) => {
+    const from = Number(/\d+/.exec(new Headers(init?.headers).get('range') ?? '')?.[0] ?? 0);
+    return new Response(file.slice(from), { status: 206, headers: seeSize ? { 'content-range': `bytes ${from}-${file.length - 1}/${file.length}` } : {} });
+  });
+
+  it('stops a copy on another length, and on other bytes when the length is hidden or the same', async () => {
+    const file = bytes(5000), marks = (): FileMarks => {
+      const m: FileMarks = { pieces: new Map(), size: file.length };
+      feed(m, file, 0, 5000, true);
+      return m;
+    };
+    const why = async (now: Uint8Array, seeSize?: boolean) =>
+      (await errorOf(mp4('https://cdn.test/v.mp4'), { ...serve(now, seeSize), marks: marks() })).message;
+    expect(await why(bytes(5001))).toBe(ENGINE_MSG.changed);
+    expect(await why(bytes(5000, 2))).toBe(ENGINE_MSG.changed);
+    expect(await why(bytes(5000, 2), false)).toBe(ENGINE_MSG.changed);
+    // The same bytes are no film, which is another matter.
+    expect(await why(file)).not.toBe(ENGINE_MSG.changed);
+  });
+});
+
 describe('refused answers', () => {
   for (const status of [401, 403, 404, 410]) {
     it(`HTTP ${status} is refused, without retries`, async () => {
@@ -113,6 +171,42 @@ describe('refused answers', () => {
     const { urls, fetchFn } = fakeFetch(() => new Response('busy', { status: 503 }));
     expect(await codeOf(mp4('https://cdn.test/v.mp4'), { fetchFn })).toBe('network');
     expect(urls.length).toBeGreaterThan(1);
+  });
+});
+
+describe('a connection that keeps breaking off', () => {
+  const SIZE = 64 * 1024 * 1024;
+  /** An MP4 whose index says it is 32 MiB long. */
+  const file = new Uint8Array(1024 * 1024);
+  file.set([0, 0, 0, 16, ...Buffer.from('ftypisom'), 0, 0, 0, 0, 2, 0, 0, 0, ...Buffer.from('moov')]);
+  /** The file from `from`, broken off after `bytes`. */
+  const cut = (from: number, bytes: number, init: ResponseInit): Response => {
+    let left = bytes;
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        pull(c) {
+          if (left) c.enqueue(file.slice(from, from + left));
+          else c.error(new TypeError('network error'));
+          left = 0;
+        },
+      }),
+      init,
+    );
+  };
+
+  it('after a few bytes each time is a network error after five answers, not a crawl', async () => {
+    const { urls, fetchFn } = fakeFetch((_url, init) => {
+      const from = Number(/\d+/.exec(new Headers(init?.headers).get('range') ?? '')![0]);
+      return cut(from, 100, { status: 206, headers: { 'content-range': `bytes ${from}-${SIZE - 1}/${SIZE}`, 'content-length': String(SIZE - from) } });
+    });
+    expect(await codeOf(mp4('https://cdn.test/v.mp4'), { fetchFn })).toBe('network');
+    expect(urls).toHaveLength(5);
+  });
+
+  it('of a whole file, which starts over each time, counts only what is new', async () => {
+    const { urls, fetchFn } = fakeFetch(() => cut(0, 200_000, { status: 200, headers: { 'content-length': String(SIZE) } }));
+    expect(await codeOf(mp4('https://cdn.test/v.mp4'), { fetchFn, allowFullDownload: true })).toBe('network');
+    expect(urls.length).toBeLessThanOrEqual(6);
   });
 });
 
@@ -156,6 +250,98 @@ describe('local targets in the extension context (refuseLocal)', () => {
     const list = fakeFetch((url) => playlistResponse(PLAYLIST(segment), url));
     expect(await errorOf(hls('https://cdn.test/index.m3u8'), { fetchFn: list.fetchFn, refuseLocal: true })).toMatchObject(local);
     expect(list.urls).not.toContain(segment);
+  });
+
+  const MASTER = (variant: string): string => `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n${variant}\n`;
+  const MAPPED = (map: string): string => PLAYLIST('https://cdn.test/0.m4s').replace('#EXTINF', `#EXT-X-MAP:URI="${map}"\n#EXTINF`);
+  for (const [what, text] of [
+    ['a segment', PLAYLIST('file:///C:/Users/someone/notes.ts')],
+    ['a segment on another computer', PLAYLIST('file://server/share/notes.ts')],
+    ['a setup', MAPPED('file:///C:/Users/someone/notes.mp4')],
+    ['a quality', MASTER('file:///C:/Users/someone/notes.m3u8')],
+    ['another scheme', PLAYLIST('ftp://cdn.test/0.ts')],
+  ] as const) {
+    it(`refuses a file of this computer that a site's list names: ${what}`, async () => {
+      const { urls, fetchFn } = fakeFetch((url) => playlistResponse(text, url));
+      expect(await errorOf(hls('https://cdn.test/index.m3u8'), { fetchFn, refuseLocal: true })).toMatchObject({ code: 'blocked', message: ENGINE_MSG.localAddress });
+      expect(urls.filter((u) => !u.startsWith('https://cdn.test/'))).toEqual([]);
+    });
+  }
+
+  it('refuses such a file to a list on a local page as well', async () => {
+    for (const file of ['file:///C:/Users/someone/notes.ts', 'file://server/share/notes.ts']) {
+      const { urls, fetchFn } = fakeFetch((url) => playlistResponse(PLAYLIST(file), url));
+      expect(await codeOf(hls('http://nas.local/index.m3u8'), { fetchFn })).toBe('blocked');
+      expect(urls).not.toContain(file);
+    }
+  });
+
+  it('reads a list that is a file here with the parts beside it, but no other computer\'s', async () => {
+    const own = fakeFetch((url) => (url.endsWith('.m3u8') ? playlistResponse(PLAYLIST('0.ts'), url) : new Response('no', { status: 404 })));
+    expect(await codeOf(hls('file:///C:/film/index.m3u8'), { fetchFn: own.fetchFn, refuseLocal: true })).toBe('refused');
+    expect(own.urls).toContain('file:///C:/film/0.ts');
+    const share = fakeFetch((url) => playlistResponse(PLAYLIST('file://server/share/0.ts'), url));
+    expect(await codeOf(hls('file:///C:/film/index.m3u8'), { fetchFn: share.fetchFn, refuseLocal: true })).toBe('blocked');
+    expect(share.urls).not.toContain('file://server/share/0.ts');
+  });
+
+  it('refuses an unencrypted part of an https list, and reads one of an http list', async () => {
+    const segment = 'http://cdn.test/0.ts';
+    const answer = (url: string): Response => (url.endsWith('.m3u8') ? playlistResponse(PLAYLIST(segment), url) : new Response('no', { status: 404 }));
+    const safe = fakeFetch(answer);
+    expect(await codeOf(hls('https://cdn.test/index.m3u8'), { fetchFn: safe.fetchFn, refuseLocal: true })).toBe('unsupported');
+    expect(safe.urls).not.toContain(segment);
+    const plain = fakeFetch(answer);
+    expect(await codeOf(hls('http://cdn.test/index.m3u8'), { fetchFn: plain.fetchFn, refuseLocal: true })).toBe('refused');
+    expect(plain.urls).toContain(segment);
+  });
+});
+
+describe('lists and setups larger than any real one', () => {
+  it('stops reading a list over 8 MB, however much of it there is', async () => {
+    let sent = 0;
+    const { fetchFn } = fakeFetch((url) => {
+      const block = new TextEncoder().encode('#X\n'.repeat(350_000));
+      const body = new ReadableStream<Uint8Array>({
+        pull(c) {
+          sent += block.length;
+          c.enqueue(block);
+        },
+      });
+      const res = new Response(body, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+      Object.defineProperty(res, 'url', { value: url });
+      return res;
+    });
+    expect(await codeOf(hls('https://cdn.test/index.m3u8'), { fetchFn })).toBe('too-large');
+    expect(sent).toBeLessThan(12 * 1024 * 1024);
+  });
+
+  it('refuses short lines that a long address would be written in front of', async () => {
+    const base = `https://cdn.test/${'a'.repeat(6000)}/index.m3u8`;
+    const { fetchFn } = fakeFetch((url) => playlistResponse(PLAYLIST(Array.from({ length: 15_000 }, (_, i) => `${i}.ts`).join('\n#EXTINF:4,\n')), url));
+    expect(await codeOf(hls(base), { fetchFn })).toBe('too-large');
+  });
+
+  const parts = (setups: readonly string[]): string =>
+    ['#EXTM3U', '#EXT-X-TARGETDURATION:1', '#EXT-X-PLAYLIST-TYPE:VOD',
+      ...setups.flatMap((map, i) => [...(i ? ['#EXT-X-DISCONTINUITY'] : []), `#EXT-X-MAP:URI="${map}"`, '#EXTINF:0.02,', `${i}.m4s`]),
+      '#EXT-X-ENDLIST', ''].join('\n');
+  const answers = (text: string, setup: (url: string) => Response) =>
+    fakeFetch((url) => (url.endsWith('.m3u8') ? playlistResponse(text, url) : url.includes('init') ? setup(url) : new Response('no', { status: 404 })));
+
+  it('asks for a setup named again and again once, and for none when there are more than any film has', async () => {
+    const same = answers(parts(Array.from({ length: 60 }, (_, i) => `init${i % 2}.mp4`)), () => new Response('same'));
+    expect(await codeOf(hls('https://cdn.test/index.m3u8'), { fetchFn: same.fetchFn })).not.toBe('too-large');
+    expect(same.urls.filter((u) => u.includes('init')).length).toBeLessThanOrEqual(3);
+
+    const many = answers(parts(Array.from({ length: 60 }, (_, i) => `init${i}.mp4`)), () => new Response('same'));
+    expect(await errorOf(hls('https://cdn.test/index.m3u8'), { fetchFn: many.fetchFn })).toMatchObject({ code: 'unsupported', message: ENGINE_MSG.mixedParts });
+    expect(many.urls.filter((u) => u.includes('init'))).toEqual([]);
+  });
+
+  it('stops at a setup of more than 1 MB', async () => {
+    const { fetchFn } = answers(parts(['init0.mp4', 'init1.mp4']), () => new Response(new Uint8Array(3 * 1024 * 1024)));
+    expect(await codeOf(hls('https://cdn.test/index.m3u8'), { fetchFn })).toBe('too-large');
   });
 });
 
@@ -402,10 +588,9 @@ describe('anchorTime', () => {
 });
 
 describe('hasProtectedKey', () => {
-  it('reads METHOD and KEYFORMAT from the attribute list, not from inside a quoted URI', () => {
-    expect(hasProtectedKey('#EXT-X-KEY:URI="https://k.test/key?METHOD=SAMPLE-AES",METHOD=AES-128')).toBe(false);
-    expect(hasProtectedKey('#EXT-X-KEY:URI="https://k.test/k?a=1,KEYFORMAT=x",METHOD=AES-128,KEYFORMAT="identity"')).toBe(false);
-    expect(hasProtectedKey('#EXT-X-KEY:URI="https://k.test/key?METHOD=AES-128",METHOD=SAMPLE-AES')).toBe(true);
+  it('reads METHOD from the attribute list, not from inside a quoted URI', () => {
+    expect(hasProtectedKey('#EXT-X-KEY:URI="https://k.test/key?METHOD=SAMPLE-AES",METHOD=NONE')).toBe(false);
+    expect(hasProtectedKey('#EXT-X-KEY:URI="https://k.test/key?METHOD=NONE",METHOD=AES-128')).toBe(true);
   });
 });
 
@@ -494,6 +679,16 @@ describe('isLocalHost', () => {
       expect(isLocalHost(h), h).toBe(true);
     }
     for (const h of ['example.com', '8.8.8.8', '172.32.0.1', '172.15.0.1', '192.169.0.1', '2001:db8::1', '::ffff:808:808', 'localhost.example.com']) {
+      expect(isLocalHost(h), h).toBe(false);
+    }
+  });
+
+  it('knows shared (Tailscale) addresses, home and office names, and private IPv4 behind NAT64', () => {
+    for (const h of ['100.64.0.1', '100.100.100.100', '100.127.255.255', 'nas', 'router.lan', 'printer.local', 'metadata.google.internal', 'box.home.arpa', 'home.arpa', 'NAS.LOCAL.', '[64:ff9b::a00:1]']) {
+      expect(isLocalHost(h), h).toBe(true);
+    }
+    // An empty host (about:, blob:, file:) is no local site: such a page must not get to local addresses.
+    for (const h of ['', '100.63.255.255', '100.128.0.1', 'local.example.com', 'notlocal.com', 'example.lan.com', '64:ff9b::808:808']) {
       expect(isLocalHost(h), h).toBe(false);
     }
   });

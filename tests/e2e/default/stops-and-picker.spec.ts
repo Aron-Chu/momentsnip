@@ -27,7 +27,7 @@ function reachableControls(page: Page): Promise<string[]> {
     const root = document.querySelector('momentsnip-bar')!.shadowRoot!;
     return [...root.querySelectorAll<HTMLElement>('button, [role="slider"], [tabindex], a[href]')]
       .filter((el) => el.tabIndex >= 0 && el.offsetParent !== null && getComputedStyle(el).visibility !== 'hidden')
-      .map((el) => el.getAttribute('aria-label') || el.textContent?.trim() || el.className);
+      .map((el) => el.getAttribute('aria-label') || el.textContent?.trim() || el.title || el.className);
   });
 }
 
@@ -36,8 +36,8 @@ async function expectHardStop(page: Page, sentence: string): Promise<void> {
   await expect(stopMessage(page)).toBeVisible();
   await expect(stopMessage(page)).toHaveText(sentence);
   // One sentence and Close: no timeline, no Save, no Record (R3).
-  expect(await reachableControls(page)).toEqual(['Close Momentsnip']);
-  await expect(page.locator('momentsnip-bar canvas')).toBeHidden();
+  expect(await reachableControls(page)).toEqual(['Open settings', 'Close Momentsnip']);
+  await expect(page.locator('momentsnip-bar .tl canvas')).toBeHidden();
   await expect(page.locator('momentsnip-bar button.save')).toBeHidden();
   await expect(page.locator('momentsnip-bar button', { hasText: /record/i })).toHaveCount(0);
   // Focus is on Close (never on a hidden control); Enter there closes, and nothing was saved.
@@ -119,7 +119,7 @@ test('an inaccessible player-sized frame nested in web components gets the acces
   expect(await activate(session, page)).toEqual({ ok: true });
   await waitForBarKind(page, 'stop');
   await expect(stopMessage(page)).toContainText('turn on Work on all sites');
-  expect(await reachableControls(page)).toEqual(['Close Momentsnip']);
+  expect(await reachableControls(page)).toEqual(['Open settings', 'Close Momentsnip']);
 });
 
 for (const fixture of ['blank', 'tiny', 'two-videos']) {
@@ -144,7 +144,7 @@ test('two videos: two pills; choosing the second opens the bar on it (check 11)'
   await expect(pills(page)).toHaveCount(2);
   await expect(page.locator('momentsnip-bar')).toHaveCount(0);
   // The hint says what to do while the pills are up (DESIGN §6).
-  await expect(page.locator('momentsnip-hint [role="status"]')).toHaveText('Choose the video to clip. Press Esc to cancel.');
+  await expect(page.locator('momentsnip-hint [role="status"]')).toHaveText('Press Clip on the video you want. Press Esc to cancel.');
 
   // Each pill sits on its own video; take the one inside the second player's rect.
   const second = (await page.locator('#second').boundingBox())!;
@@ -187,5 +187,5 @@ test('a video under 200x112 gets the too-small sentence', async () => {
   await expect(stopMessage(page)).toHaveText(
     'This video is too small to clip. Make it bigger or play it full screen, then try again.',
   );
-  expect(await reachableControls(page)).toEqual(['Close Momentsnip']);
+  expect(await reachableControls(page)).toEqual(['Open settings', 'Close Momentsnip']);
 });

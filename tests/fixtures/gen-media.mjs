@@ -85,7 +85,7 @@ async function source() {
   const base = [...LAVFI, '-t', '120'];
   const enc = [...H264, ...AAC];
   for (const font of FONTS.filter((f) => existsSync(f))) {
-    const fontfile = font.replace(/:/g, '\\:');
+    const fontfile = font.replace(/[\\:]/g, '\\$&');
     const vf =
       `drawtext=fontfile='${fontfile}':text='%{pts\\:hms}':x=16:y=16:fontsize=40:` +
       'fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=8';
@@ -209,8 +209,37 @@ const STEPS = [
     },
   ],
   [
+    // Segments named .mp4, as many sites have them: each alone looks like a file to copy, and is not one.
+    ['dash/index.mpd', 'dash/protected.mpd'],
+    async () => {
+      await rm(join(MEDIA_DIR, 'dash'), { recursive: true, force: true });
+      await mkdir(join(MEDIA_DIR, 'dash'), { recursive: true });
+      await ffmpeg(
+        '-i', 'faststart.mp4', '-map', '0:v', '-map', '0:a', '-c', 'copy', '-seg_duration', '4',
+        '-init_seg_name', 'init-$RepresentationID$.mp4', '-media_seg_name', 'part-$RepresentationID$-$Number$.mp4', '-f', 'dash', 'dash/index.mpd',
+      );
+      // The same, said to be protected.
+      const mpd = await readFile(join(MEDIA_DIR, 'dash/index.mpd'), 'utf8');
+      const key = '<ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"/>';
+      await writeFile(join(MEDIA_DIR, 'dash/protected.mpd'), mpd.replace(/(<AdaptationSet[^>]*>)/, '$1' + key));
+    },
+  ],
+  [
     'tiny.mp4',
     () => atomicMp4('tiny.mp4', [...FROM_SOURCE, '-t', '10', '-vf', 'scale=160:90', ...H264, ...AUDIO_FROM_0, '-movflags', '+faststart']),
+  ],
+  // No sound: the bar has a note about such a file, so a note can be tested with a save of a second.
+  ['silent.mp4', () => atomicMp4('silent.mp4', ['-i', 'tiny.mp4', '-an', '-c', 'copy', '-movflags', '+faststart'])],
+  [
+    ['hls-silent/index.m3u8', 'hls-silent/codecs.json'],
+    async () => {
+      await hls('hls-silent', [
+        '-i', 'silent.mp4', '-c', 'copy', ...HLS_VOD, '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4',
+        '-hls_segment_filename', 'hls-silent/seg%03d.m4s', 'hls-silent/index.m3u8',
+      ]);
+      const codecs = await probeCodecs('silent.mp4');
+      await writeFile(join(MEDIA_DIR, 'hls-silent/codecs.json'), JSON.stringify({ codecs, mime: `video/mp4; codecs="${codecs}"` }) + '\n');
+    },
   ],
   // Encoded from the lavfi sources, not from source.mkv, so its video starts at 0 with every ffmpeg version.
   ['short.mp4', () => atomicMp4('short.mp4', [...LAVFI, '-t', '3', ...H264, ...AAC, '-movflags', '+faststart'])],

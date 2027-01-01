@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { startFixtureServer, type FixtureServer } from '../../fixtures/server.mjs';
 import { modeChip } from '../helpers/bar';
-import { activate, bar, launchWithExtension, saveButton, waitForBarKind, type ExtensionSession } from '../helpers/extension';
+import { activate, bar, launchWithExtension, saveButton, type ExtensionSession } from '../helpers/extension';
 import { powerReady, registryMirror, registryOf, tabIdOf } from '../helpers/power';
 import { startLoggingProxy, type LoggingProxy } from '../helpers/proxy';
 
@@ -49,11 +49,11 @@ test('an MP4 the previous page fetched with keepalive, answered after the next p
 
   // The page asks the worker for its sources (pc/registry-get with its own document): the old MP4 is not one.
   expect(await activate({ worker: session.worker }, page)).toEqual({ ok: true });
-  await waitForBarKind(page, 'ready');
-  // Save waits for that detection to finish, then records: a fast copy would fetch the old page's MP4.
+  // Save waits for that detection to finish, then says there is nothing to copy: a copy would fetch the old page's MP4.
   await saveButton(page).click();
-  await expect(bar(page)).toHaveAttribute('data-kind', 'recording', { timeout: 30_000 });
-  await expect(modeChip(page).locator('.chip')).toHaveAttribute('data-mode', 'record');
+  await expect(page.locator('momentsnip-bar #pc-msg')).toContainText("can't find a file to copy", { timeout: 30_000 });
+  await expect(bar(page)).toHaveAttribute('data-kind', 'notice');
+  await expect(modeChip(page).locator('.chip')).toHaveCount(0);
   expect(JSON.stringify(await registryMirror(session.worker))).not.toContain(late);
   expect(proxy.requests.filter((r) => r.path === '/media/faststart.mp4')).toHaveLength(1);
 });

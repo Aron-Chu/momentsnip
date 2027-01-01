@@ -80,8 +80,10 @@ function makeChrome(b: Browser) {
       cancel: vi.fn(async (id: number) => {
         b.log.push(`download-cancel:${id}`);
       }),
+      erase: vi.fn(async ({ id }: { id: number }) => (b.downloads.delete(id) ? [id] : [])),
     },
     storage: {
+      local: { onChanged: event() },
       session: {
         get: vi.fn(async (k: string) => (k in b.session ? { [k]: structuredClone(b.session[k]) } : {})),
         set: vi.fn(async (o: Record<string, unknown>) => void Object.assign(b.session, structuredClone(o))),
@@ -114,12 +116,12 @@ const flush = async (): Promise<void> => {
 };
 
 /** Opens a content-script port and starts a save; resolves once the clip went to offscreen (or failed). */
-async function save(opts: { page?: string; req?: object } = {}) {
+async function save(opts: { page?: string; req?: object; incognito?: boolean } = {}) {
   const posted: any[] = [];
   const onMessage = event();
   const port = {
     name: 'pc/ext-clip',
-    sender: { id: EXT_ID, tab: { id: 5 }, url: opts.page ?? 'https://site.test/watch' },
+    sender: { id: EXT_ID, tab: { id: 5, incognito: opts.incognito === true }, url: opts.page ?? 'https://site.test/watch' },
     postMessage: (m: unknown) => posted.push(m),
     disconnect: vi.fn(),
     onMessage,
@@ -151,6 +153,11 @@ describe('request checks', () => {
     expect(ext.validateEngineRequest({ ...req, end: 1150.7 })).toBeNull();
   });
 
+  it('takes HLS, MP4 and DASH, and no other kind', () => {
+    for (const kind of ['hls', 'mp4', 'dash']) expect(ext.validateEngineRequest({ ...REQ, kind })).toMatchObject({ kind });
+    expect(ext.validateEngineRequest({ ...REQ, kind: 'webm' })).toBeNull();
+  });
+
   it('refuses a media URL on a blocked host, trailing dot included', async () => {
     for (const url of ['https://a.blocked.localhost/v.mp4', 'https://a.blocked.localhost./v.mp4']) {
       const { posted, clip } = await save({ req: { ...REQ, url } });
@@ -169,12 +176,37 @@ describe('request checks', () => {
     expect(chrome.offscreen.createDocument).not.toHaveBeenCalled();
   });
 
+  it('takes the length of the player\'s own file from what the worker saw, not from the page', async () => {
+    const url = 'https://cdn.test/v.mp4', req = { ...REQ, url, kind: 'mp4', direct: true, size: 5 };
+    expect(ext.validateEngineRequest(req)).toEqual({ ...REQ, url, kind: 'mp4', direct: true });
+    const sent = async (r: object) => ((await save({ req: r })).clip as unknown as { req: { size?: number } }).req;
+    expect((await sent(req)).size).toBeUndefined();
+    const power = await import('../../src/background/power');
+    const seen = vi.spyOn(power, 'registryGet').mockResolvedValue([
+      { url: url + '?other', kind: 'mp4', from: 'registry', score: 1, size: 7 }, { url, kind: 'mp4', from: 'registry', score: 1, size: 1000 },
+    ]);
+    expect((await sent(req)).size).toBe(1000);
+    expect(await sent({ ...req, direct: undefined })).not.toHaveProperty('size');
+    seen.mockRestore();
+  });
+
   it('lets a local page save local media, and tells the offscreen document so', async () => {
     const { clip } = await save({ page: 'http://localhost:5173/demo.html', req: { ...REQ, url: 'http://127.0.0.1:8000/v.mp4' } });
     expect(clip).toMatchObject({ type: 'clip', allowLocal: true });
     const remote = await save();
     expect(remote.clip).not.toHaveProperty('allowLocal');
   });
+
+  it('refuses a file on this computer, whatever page asks', async () => {
+    const req = { ...REQ, url: 'file:///C:/videos/a.mp4' };
+    for (const page of ['https://site.test/watch', 'http://localhost:5173/demo.html', req.url]) {
+      const { posted, clip } = await save({ page, req });
+      expect(clip).toBeUndefined();
+      expect(posted).toEqual([{ type: 'error', code: 'unsupported', message: expect.any(String) }]);
+    }
+    expect(chrome.offscreen.createDocument).not.toHaveBeenCalled();
+  });
+
 });
 
 describe('engine errors', () => {
@@ -235,6 +267,56 @@ describe('cancel while the file is being saved', () => {
     endDownload(1, 'complete');
     await flush();
     expect(browser.log).toContain(`revoke:${blobUrl(1)}`);
+  });
+});
+
+describe('a save from a private window', () => {
+  const start = async (incognito: boolean) => {
+    const job = await save({ incognito });
+    fromOffscreen({ type: 'done', id: job.id, blobUrl: blobUrl(1), info: {} });
+    await flush();
+    return job;
+  };
+
+  it('leaves Chrome\'s list of downloads when it is done, and only then', async () => {
+    const { posted, clip } = await start(true);
+    expect((clip as { quiet?: boolean }).quiet).toBe(undefined);
+    expect(chrome.downloads.erase).not.toHaveBeenCalled();
+    endDownload(1, 'complete', 'a (1).mp4');
+    await flush();
+    expect(chrome.downloads.erase).toHaveBeenCalledExactlyOnceWith({ id: 1 });
+    expect(posted).toEqual([{ type: 'done', filename: 'a (1).mp4', info: {} }]);
+    expect(browser.log).toContain(`revoke:${blobUrl(1)}`);
+  });
+
+  it('leaves it when it was stopped, too', async () => {
+    const { send } = await start(true);
+    send({ type: 'cancel' });
+    endDownload(1, 'interrupted');
+    await flush();
+    expect(chrome.downloads.erase).toHaveBeenCalledExactlyOnceWith({ id: 1 });
+  });
+
+  it('leaves it when the worker was started anew meanwhile', async () => {
+    await start(true);
+    await bootWorker();
+    endDownload(1, 'complete');
+    await flush();
+    expect(chrome.downloads.erase).toHaveBeenCalledExactlyOnceWith({ id: 1 });
+    expect(browser.log).toContain(`revoke:${blobUrl(1)}`);
+    expect(browser.doc).toBe(false);
+  });
+
+  it('is the only kind that does', async () => {
+    expect((await start(false)).clip).not.toHaveProperty('quiet');
+    await bootWorker();
+    endDownload(1, 'complete');
+    await flush();
+    await save().then(({ id }) => fromOffscreen({ type: 'done', id, blobUrl: blobUrl(2), info: {} }));
+    await flush();
+    endDownload(2, 'complete');
+    await flush();
+    expect(chrome.downloads.erase).not.toHaveBeenCalled();
   });
 });
 
@@ -303,7 +385,7 @@ describe('loss of optional access', () => {
     await Promise.all(chrome.permissions.onRemoved.fire());
     grant(true);
     await flush();
-    expect(posted).toEqual([{ type: 'error', code: 'interrupted', message: 'noticeSaveUnconfirmed' }]);
+    expect(posted).toEqual([{ type: 'error', code: 'unknown', message: 'noticeSaveUnconfirmed' }]);
     expect(chrome.offscreen.createDocument).not.toHaveBeenCalled();
     expect(chrome.runtime.sendMessage.mock.calls.some(([m]) => m.type === 'clip')).toBe(false);
   });
@@ -317,7 +399,7 @@ describe('loss of optional access', () => {
     await revoke();
     expect(browser.log).toContain('cancel:' + a.id);
     expect(browser.log).toContain('revoke:' + blobUrl(2));
-    for (const job of [a, b]) expect(job.posted).toEqual([{ type: 'error', code: 'interrupted', message: 'noticeSaveUnconfirmed' }]);
+    for (const job of [a, b]) expect(job.posted).toEqual([{ type: 'error', code: 'unknown', message: 'noticeSaveUnconfirmed' }]);
     expect(vi.getTimerCount()).toBe(0);
     expect(browser.session['pc.extclip.pending']).toEqual({});
     expect(browser.doc).toBe(false);
@@ -355,7 +437,7 @@ describe('loss of optional access', () => {
     await flush();
     vi.advanceTimersByTime(ext.HEARTBEAT_MS);
     await flush();
-    expect(posted.at(-1)).toMatchObject({ code: 'interrupted' });
+    expect(posted.at(-1)).toMatchObject({ code: 'unknown' });
     expect(vi.getTimerCount()).toBe(0);
     expect(browser.doc).toBe(false);
   });

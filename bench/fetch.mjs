@@ -28,7 +28,7 @@ async function ensureLarge(log) {
   log('generating bench/scratch/large.mp4 (once, a few minutes)');
   await mkdir(SCRATCH, { recursive: true });
   const font = ['C:/Windows/Fonts/consola.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf'].find((f) => existsSync(f));
-  const text = `drawtext=fontfile='${font?.replace(/:/g, '\\:')}':text='%{pts\\:hms} %{n}':x=24:y=24:fontsize=48:fontcolor=white:box=1:boxcolor=black`;
+  const text = `drawtext=fontfile='${font?.replace(/[\\:]/g, '\\$&')}':text='%{pts\\:hms} %{n}':x=24:y=24:fontsize=48:fontcolor=white:box=1:boxcolor=black`;
   const tmp = join(SCRATCH, 'large.part.mp4');
   const r = await exec('ffmpeg', [
     '-hide_banner', '-v', 'error', '-y',

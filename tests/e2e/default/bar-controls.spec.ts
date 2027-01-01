@@ -47,7 +47,6 @@ test('Play selection: the control is named "Pause selection" while the selection
 
   await playControl(page).click();
   await expect(playControl(page)).toHaveAttribute('aria-label', 'Pause selection');
-  await expect(playControl(page)).toHaveAttribute('title', 'Pause selection');
   await expect.poll(async () => (await video(page)).paused).toBe(false);
   // It is really playing the selection: the playhead moves forward from the start of the range.
   await expect.poll(async () => (await video(page)).currentTime).toBeGreaterThan(range.start + 0.3);
@@ -86,8 +85,8 @@ test('a notice replaced by a longer notice while the bar is docked inside the vi
   media = await startFixtureServer();
   proxy = await startLoggingProxy(media.url);
   const page = await session.context.newPage();
-  // Not enough room below the video, so the bar docks inside it; narrow, so a longer sentence wraps.
-  await page.setViewportSize({ width: 1280, height: 760 });
+  // Keep the more compact bar docked inside the player, even on the short notice.
+  await page.setViewportSize({ width: 1280, height: 680 });
   await page.goto(`${pages.url}/pages/mp4.html?media=${proxy.url}`);
   await waitForVideo(page);
   await page.evaluate(() => {
@@ -104,7 +103,7 @@ test('a notice replaced by a longer notice while the bar is docked inside the vi
   await waitForBarKind(page, 'saving');
   await cancelButton(page).click();
   await waitForBarKind(page, 'notice');
-  await expect(message(page)).toHaveText('Save cancelled. Nothing was downloaded.');
+  await expect(message(page)).toHaveText('Save cancelled. No clip was saved.');
   proxy.hold(false);
   const before = await boxes(page);
   console.log(`[docked notice] short: ${JSON.stringify(before)}`);

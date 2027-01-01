@@ -19,6 +19,50 @@ afterEach(() => {
   delete g.chrome;
 });
 
+describe('chromeDeps: whether the browser took the file', () => {
+  /** `answers` are what Chrome says, one a look. Without all sites on it cannot be asked, and answers yes. */
+  async function save(...answers: (boolean | null)[]) {
+    vi.useFakeTimers();
+    const asked: string[] = [];
+    g.chrome = {
+      runtime: {
+        id: 'ext',
+        sendMessage: async (m: { type: string; url?: string }) => {
+          if (m.type !== 'pc/landed') return { ok: true };
+          asked.push(m.url!);
+          const ok = answers.length > 1 ? answers.shift() : answers[0];
+          return ok === null ? undefined : { ok };
+        },
+      },
+    };
+    (globalThis as Record<string, unknown>)[ENGINE_GLOBAL] = { save: async () => 'blob:https://site.test/1' };
+    try {
+      const done = chromeDeps().saveBlob(new Blob(['x']), 'clip.mp4').then(() => 'saved', (e: ClipError) => e);
+      await vi.advanceTimersByTimeAsync(5000);
+      return { result: await done, asked };
+    } finally {
+      vi.useRealTimers();
+      delete (globalThis as Record<string, unknown>)[ENGINE_GLOBAL];
+    }
+  }
+
+  it('is done at the first look that finds the download', async () => {
+    expect(await save(true)).toEqual({ result: 'saved', asked: ['blob:https://site.test/1'] });
+    expect(await save(false, false, true)).toMatchObject({ result: 'saved', asked: { length: 3 } });
+  });
+
+  it('says that nothing was saved when the download never starts', async () => {
+    const { result, asked } = await save(false);
+    expect(result).toBeInstanceOf(ClipError);
+    expect((result as ClipError).message).toBe("The browser didn't start the download, so nothing was saved.");
+    expect(asked).toHaveLength(4);
+  });
+
+  it('does not call a clip lost when the worker cannot answer', async () => {
+    expect((await save(null)).result).toBe('saved');
+  });
+});
+
 describe('chromeDeps: a lost extension (#20)', () => {
   it("rejects with 'stale' when the extension context is gone (updated or reloaded under the page)", async () => {
     g.chrome = {
@@ -98,7 +142,7 @@ describe('chromeDeps: the host checked against the blocked list (R8)', () => {
     vi.stubGlobal('window', globalThis);
     vi.stubGlobal('top', globalThis);
     vi.stubGlobal('origin', new URL(href).origin);
-    vi.stubGlobal('location', { href, hostname: new URL(href).hostname, ancestorOrigins: ancestors });
+    vi.stubGlobal('location', { href, protocol: new URL(href).protocol, hostname: new URL(href).hostname, ancestorOrigins: ancestors });
     return chromeDeps().hostname();
   };
   afterEach(() => vi.unstubAllGlobals());
@@ -110,6 +154,7 @@ describe('chromeDeps: the host checked against the blocked list (R8)', () => {
   });
 
   it('a top page, or a frame whose pages are all allowed, answers with its own host', () => {
+    expect(at('file:///example.mp4', [])).toBe('');
     expect(at('http://site.test/watch', [])).toBe('site.test');
     expect(at('http://player.test/embed', ['http://site.test'])).toBe('player.test');
   });

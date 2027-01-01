@@ -1,22 +1,17 @@
 /**
- * The timeline canvas: overview rail, bar field (an explicit time ruler drawn as
- * hairline ticks), selection wash and edges, real marks, playhead, hover needle. Owns the
- * bar's one requestAnimationFrame loop, which stops as soon as nothing moves.
+ * The timeline canvas: the film (filmstrip.ts) with the clip's frame, the playhead and, once zoomed in, a line for the
+ * whole video. Owns the bar's one requestAnimationFrame loop, which stops as soon as nothing moves.
  * Frames only write: sizes arrive through resize() (from a ResizeObserver).
  */
 import type { ClipRange, TimeSpan } from '../shared/contracts';
-import { formatTime } from '../shared/time';
+import { clamp } from '../shared/contracts';
+import type { filmstrip } from './filmstrip';
 import {
-  barLayout,
   clampView,
   fullView,
   isZoomed,
   lerpView,
-  majorTimes,
-  span,
-  ticksFor,
   xOf,
-  type BarSlot,
   type FieldMap,
   type View,
 } from './view';
@@ -25,15 +20,6 @@ import {
 export const G = {
   height: 86,
   pad: 16,
-  railY: 5,
-  railH: 4,
-  /** Pointer y below this is the overview rail. */
-  railHit: 16,
-  fieldTop: 18,
-  base: 62,
-  restH: 22,
-  engagedH: 42,
-  labelY: 80,
 } as const;
 
 export interface Scene {
@@ -61,17 +47,18 @@ export interface Timeline {
   /** The view being moved to (or shown). */
   target(): View;
   railMap(): FieldMap;
-  /** 'drive': edges follow 1:1; 'settle': 180 ms expo; 'open': from the playhead over 240 ms; 'jump': no motion. */
-  setRange(r: ClipRange, how: 'drive' | 'settle' | 'open' | 'jump', moving?: 'start' | 'end' | 'both'): void;
+  /** 'drive': edges follow 1:1; 'settle': 180 ms expo; 'jump': no motion. */
+  setRange(r: ClipRange, how: 'drive' | 'settle' | 'jump', moving?: 'start' | 'end' | 'both'): void;
   setOver(px: number): void;
-  /** A new range is being drawn: handles hidden, no needle. */
-  setLive(on: boolean): void;
   setHover(x: number | null): void;
-  setEngaged(on: boolean): void;
   setLocked(on: boolean): void;
+  /** How bright the selected pictures are: 1 is normal, 0 is dimmed as when a save begins, below 0 a gap in the film. */
+  setLit(to: number, ms?: number): void;
+  /** The selected piece of film as a picture of its own, without the playhead. */
+  cut(): HTMLCanvasElement | undefined;
   zoomTo(v: View, animate: boolean): void;
   zoomed(): boolean;
-  resize(width: number, dpr: number): void;
+  resize(width: number, dpr: number, height?: number): void;
   setPalette(p: Palette): void;
   kick(): void;
   destroy(): void;
@@ -79,49 +66,28 @@ export interface Timeline {
 
 export interface Palette {
   forced: boolean;
-  /** Ticks inside the selection. */
+  /** The clip on a strip without a film. */
   lit: string;
-  /** Ticks outside it: neutral grey, so the selection is the only lime on the field. */
-  dim: string;
-  gap: string;
-  wash: string;
+  /** The frame around the clip. */
   edge: string;
-  mark: string;
-  chapter: string;
   play: string;
-  needle: string;
-  label: string;
   track: string;
   loaded: string;
-  played: string;
-  sel: string;
-  bracket: string;
   chipBg: string;
   chipText: string;
 }
 
 /**
  * Every meaningful mark is at least 3:1 on the bar's warm ink ground (rgb(36 28 33), and the glass of it over a
- * white page). Lime (the one accent, --sc-accent) means "selected"; everything else is a warm grey. Only the base marks
- * mean "not loaded": tick colour never depends on what is buffered.
+ * white page). Lime (the one accent, --sc-accent) means "selected"; everything else is a warm grey.
  */
 export const DARK: Palette = {
   forced: false,
   lit: '#e8ff5a',
-  dim: '#8a7a74',
-  gap: '#8c7c76',
-  wash: 'rgba(232,255,90,.08)',
   edge: '#e8ff5a',
-  mark: '#b9aaa1',
-  chapter: '#e9e0da',
   play: '#faf9f4',
-  needle: '#c4b5ac',
-  label: '#b9aaa1',
-  track: 'rgba(255,255,255,.12)',
+  track: '#ffffff1f',
   loaded: '#8c7c76',
-  played: '#b9aaa1',
-  sel: '#e8ff5a',
-  bracket: '#faf9f4',
   chipBg: '#2f262b',
   chipText: '#faf9f4',
 };
@@ -131,30 +97,18 @@ export function forcedPalette(text: string, gray: string, hi: string, canvas: st
   return {
     forced: true,
     lit: hi,
-    dim: text,
-    gap: text,
-    wash: 'transparent',
     edge: hi,
-    mark: text,
-    chapter: text,
     play: text,
-    needle: text,
-    label: text,
     track: gray,
     loaded: text,
-    played: text,
-    sel: hi,
-    bracket: text,
     chipBg: canvas,
     chipText: text,
   };
 }
 
-const RULER = [0.25, 0.45, 0.72, 1] as const;
-
 // cubic-bezier(.16,1,.3,1) is close to an exponential ease-out; this keeps the bundle free of a bezier solver.
 const expo = (k: number): number => (k >= 1 ? 1 : (1 - Math.pow(2, -10 * k)) / (1 - 1 / 1024));
-const easeOut = (k: number): number => 1 - Math.pow(1 - Math.min(1, Math.max(0, k)), 3);
+const easeOut = (k: number): number => 1 - Math.pow(1 - clamp(k, 0, 1), 3);
 
 interface Tween {
   x: number;
@@ -185,7 +139,7 @@ function step(t: Tween, now: number, ease: (k: number) => number): boolean {
 
 export function createTimeline(
   canvas: HTMLCanvasElement,
-  opts: { onFrame(f: FrameInfo): void; reducedMotion(): boolean },
+  opts: { film?: ReturnType<typeof filmstrip>; onFrame(f: FrameInfo): void; reducedMotion(): boolean },
 ): Timeline {
   const ctx = canvas.getContext('2d');
   const scene: Scene = {
@@ -200,26 +154,22 @@ export function createTimeline(
   };
   let pal = DARK;
   let W = 0;
+  /** How tall the film strip is drawn, its ring included. */
+  let H = 60;
   let dpr = 1;
   let raf = 0;
   let dead = false;
 
   const a = tw(0);
   const b = tw(1);
-  const engage = tw(0);
-  const needle = tw(0);
-  const drawIn = tw(1);
+  const lit = tw(1);
   let viewFrom: View = fullView(0, 1);
   let viewTo: View = fullView(0, 1);
   const viewK = tw(1);
   let over = 0;
   let moving: 'start' | 'end' | 'both' = 'end';
-  let live = false;
   let locked = false;
-  let lastHoverX = 0;
-
-  let slots: BarSlot[] = [];
-  let slotKey = '';
+  let hoverX: number | null = null;
 
   const now0 = (): number => performance.now();
   const rm = (): boolean => opts.reducedMotion();
@@ -238,215 +188,57 @@ export function createTimeline(
     let more = false;
     more = step(a, now, expo) || more;
     more = step(b, now, expo) || more;
-    more = step(engage, now, easeOut) || more;
-    more = step(needle, now, easeOut) || more;
-    more = step(drawIn, now, (k) => k) || more;
     more = step(viewK, now, expo) || more;
+    more = step(lit, now, easeOut) || more;
     if (!viewK.ms) viewFrom = viewTo;
-    draw();
+    paint();
+    if (more) kick();
+  }
+
+  function paint(): void {
+    if (ctx) draw();
     const m = map();
     opts.onFrame({ xa: edgeX(m, 'start'), xb: edgeX(m, 'end') });
-    if (more) kick();
   }
 
   function edgeX(m: FieldMap, e: 'start' | 'end'): number {
     const x = xOf(m, e === 'start' ? a.x : b.x);
-    const o = moving === e || moving === 'both' ? Math.max(-G.pad, Math.min(G.pad, over)) : 0;
-    return x + o;
-  }
-
-  function layoutSlots(m: FieldMap): void {
-    const key = `${W}|${m.view.start}|${m.view.end}`;
-    if (key === slotKey) return;
-    slots = barLayout(m, ticksFor(span(m.view) / m.width), 10);
-    slotKey = key;
+    const o = moving === e || moving === 'both' ? clamp(over, -G.pad, G.pad) : 0;
+    // Only pin the UI. Never change the selected media times on zoom.
+    return clamp(x + o, m.x0, m.x0 + m.width);
   }
 
   function draw(): void {
     const c = ctx!;
     const m = map();
-    layoutSlots(m);
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.clearRect(0, 0, W, G.height);
+    c.clearRect(0, 0, W, Math.max(H, G.height));
     const xa = edgeX(m, 'start');
     const xb = edgeX(m, 'end');
-    const fieldBottom = G.base;
-
-    // Only the selected interval needs an indication of unbuffered media.
-    drawGaps(c, m, xa, xb);
-
-    // Selection wash under the bars.
-    if (pal.wash !== 'transparent') {
-      c.fillStyle = pal.wash;
-      c.beginPath();
-      c.roundRect(xa, G.fieldTop - 2, Math.max(0, xb - xa), fieldBottom - G.fieldTop + 4, 8);
-      c.fill();
-    }
-
-    // Bar field: an honest ruler, one 1 px tick per slot, its height set by the tick level only.
-    // One path, filled grey, then filled lime again clipped to the selection: two fills a frame.
-    const maxH = G.restH + (G.engagedH - G.restH) * engage.x;
-    const n = slots.length;
-    const p = drawIn.x;
-    const half = m.width / n / 2;
-    const ticks = new Path2D();
-    for (let i = 0; i < n; i++) {
-      const s = slots[i]!;
-      // On open the ticks grow in from left to right (DESIGN §5).
-      const h = maxH * RULER[s.level] * (p >= 1 ? 1 : easeOut((p - (i / n) * 0.55) / 0.45));
-      if (h >= 0.5) ticks.rect(Math.round(s.x + half), fieldBottom - h, 1, h);
-    }
-    c.fillStyle = pal.dim;
-    c.fill(ticks);
-    if (xb > xa) {
-      c.save();
-      c.beginPath();
-      c.rect(xa, G.fieldTop, xb - xa, fieldBottom - G.fieldTop);
-      c.clip();
-      c.fillStyle = pal.lit;
-      c.fill(ticks);
-      c.restore();
-    }
-
-    // Real marks on the baseline: segment boundaries (only when they are not a solid comb) and chapter starts.
-    const segs = scene.segments;
-    if (segs.length) {
-      const visible = segs.filter((t) => t > m.view.start && t < m.view.end);
-      if (visible.length && m.width / visible.length >= 4) {
-        c.fillStyle = pal.mark;
-        for (const t of visible) c.fillRect(Math.round(xOf(m, t)) - 0.75, fieldBottom + 1, 1.5, 4);
+    if (opts.film) {
+      opts.film(c, m, pal, xa, xb, scene.playhead, hoverX, lit.x, H);
+      if (isZoomed(viewTo, scene.ws, scene.we)) {
+        const r = railMap(), v = view(), left = xOf(r, v.start);
+        // The whole video as a thin line inside the strip's top edge, dark under light so any picture lets it be seen.
+        c.fillStyle = pal.chipBg;
+        c.fillRect(r.x0 + 12, 6, r.width - 24, 5);
+        c.fillStyle = pal.play;
+        c.fillRect(clamp(left, r.x0 + 13, r.x0 + r.width - 19), 7, Math.max(6, Math.min(xOf(r, v.end), r.x0 + r.width - 13) - Math.max(left, r.x0 + 13)), 3);
       }
+      return;
     }
-    c.fillStyle = pal.chapter;
-    for (const t of scene.chapters) {
-      if (t <= m.view.start || t >= m.view.end) continue;
-      const x = Math.round(xOf(m, t));
-      c.fillRect(x - 0.75, fieldBottom + 1, 1.5, 7);
-    }
-
-    // Selection edges, full field height.
-    c.fillStyle = pal.edge;
-    c.fillRect(xa - 0.75, G.fieldTop - 2, 1.5, fieldBottom - G.fieldTop + 4);
-    c.fillRect(xb - 0.75, G.fieldTop - 2, 1.5, fieldBottom - G.fieldTop + 4);
-
-    // Playhead: the video's real position.
-    const ph = scene.playhead;
-    if (ph >= m.view.start && ph <= m.view.end) {
-      const x = xOf(m, ph);
-      // A dark halo keeps the white needle apart from the lime ticks it crosses.
-      c.fillStyle = pal.chipBg;
-      c.fillRect(x - 1.75, G.fieldTop, 3.5, fieldBottom - G.fieldTop);
-      c.fillStyle = pal.play;
-      c.fillRect(x - 0.75, G.fieldTop, 1.5, fieldBottom - G.fieldTop);
-      c.beginPath();
-      c.moveTo(x - 4, G.fieldTop - 3);
-      c.lineTo(x + 4, G.fieldTop - 3);
-      c.lineTo(x, G.fieldTop + 2);
-      c.fill();
-    }
-
-    if (isZoomed(viewTo, scene.ws, scene.we) || viewK.ms) drawRail(c);
-    drawLabels(c, m);
-  }
-
-  /** A broken baseline under the selected ticks signals an unbuffered interval, even in forced colours. */
-  function drawGaps(c: CanvasRenderingContext2D, m: FieldMap, left: number, right: number): void {
-    if (right <= left) return;
-    c.save();
-    c.setLineDash([3, 4]);
-    c.strokeStyle = pal.gap;
-    c.lineWidth = 2;
-    c.beginPath();
-    const gapTo = (x: number): void => {
-      if (x <= left) return;
-      c.moveTo(left, G.base + 3);
-      c.lineTo(Math.min(right, x), G.base + 3);
-    };
-    for (const [start, end] of scene.buffered) {
-      gapTo(xOf(m, start));
-      left = Math.max(left, xOf(m, end));
-      if (left >= right) break;
-    }
-    gapTo(right);
-    c.stroke();
-    c.restore();
-  }
-
-  function drawRail(c: CanvasRenderingContext2D): void {
-    const r = railMap();
-    const y = G.railY;
-    const h = G.railH;
-    c.fillStyle = pal.track;
-    c.beginPath();
-    c.roundRect(r.x0, y, r.width, h, 2);
-    c.fill();
-    const fill = (list: readonly TimeSpan[], color: string): void => {
-      c.fillStyle = color;
-      for (const [s, e] of list) {
-        const x0 = xOf(r, Math.max(s, scene.ws));
-        const x1 = xOf(r, Math.min(e, scene.we));
-        if (x1 > x0) c.fillRect(x0, y, Math.max(1, x1 - x0), h);
-      }
-    };
-    fill(scene.buffered, pal.loaded);
-    fill(scene.played, pal.played);
-    fill([[a.x, b.x]], pal.sel);
-    {
-      const v = view();
-      const x0 = xOf(r, v.start);
-      const x1 = xOf(r, v.end);
-      c.strokeStyle = pal.bracket;
-      c.lineWidth = 1.5;
-      c.beginPath();
-      c.roundRect(x0 - 1, y - 3, Math.max(4, x1 - x0 + 2), h + 6, 3);
-      c.stroke();
-    }
-  }
-
-  function drawLabels(c: CanvasRenderingContext2D, m: FieldMap): void {
-    const ticks = ticksFor(span(m.view) / m.width);
-    const tenths = ticks.major < 1;
-    const hours = scene.we >= 3600;
-    c.font = '500 12px system-ui,sans-serif';
-    c.textBaseline = 'alphabetic';
-    // Hover label first, so ruler labels under it can be skipped.
-    let hx0 = Infinity;
-    let hx1 = -Infinity;
-    const na = live ? 0 : needle.x;
-    if (na > 0.01) {
-      const x = lastHoverX;
-      const t = Math.min(m.view.end, Math.max(m.view.start, m.view.start + ((x - m.x0) / m.width) * span(m.view)));
-      const text = formatTime(t, { tenths: true, forceHours: hours });
-      const w = c.measureText(text).width + 12;
-      hx0 = Math.min(W - w, Math.max(0, x - w / 2));
-      hx1 = hx0 + w;
-      c.globalAlpha = na;
-      c.fillStyle = pal.needle;
-      c.fillRect(x - 0.625, G.fieldTop - 2, 1.25, G.base - G.fieldTop + 4);
-      c.fillStyle = pal.chipBg;
-      c.beginPath();
-      c.roundRect(hx0, G.labelY - 14, w, 19, 6);
-      c.fill();
-      if (pal.forced) {
-        c.strokeStyle = pal.chipText;
-        c.lineWidth = 1;
-        c.stroke();
-      }
-      c.fillStyle = pal.chipText;
-      c.fillText(text, hx0 + 6, G.labelY);
-      c.globalAlpha = 1;
-    }
-    c.fillStyle = pal.label;
-    let lastEnd = -Infinity;
-    for (const t of majorTimes(m.view, ticks.major)) {
-      const text = formatTime(t, { tenths, forceHours: hours });
-      const w = c.measureText(text).width;
-      const x = Math.min(W - w - 2, Math.max(2, xOf(m, t) - w / 2));
-      if (x < lastEnd + 8) continue;
-      if (na > 0.01 && x + w > hx0 - 4 && x < hx1 + 4) continue;
-      c.fillText(text, x, G.labelY);
-      lastEnd = x + w;
-    }
+    // Without a player there is no film: a plain line.
+    c.scale(1, G.height / 44);
+    c.translate(0, -18);
+    c.fillStyle = pal.loaded;
+    c.fillRect(m.x0, 38, m.width, 4);
+    c.fillStyle = pal.lit;
+    c.fillRect(xa, 37, Math.max(0, xb - xa), 6);
+    const x = xOf(m, scene.playhead);
+    c.fillStyle = pal.chipBg;
+    c.fillRect(x - 2, 30, 4, 20);
+    c.fillStyle = pal.play;
+    c.fillRect(x - 1, 30, 2, 20);
   }
 
   return {
@@ -459,7 +251,6 @@ export function createTimeline(
         // A live window slides: keep a zoomed view where it is, otherwise show the whole new window.
         viewTo = viewFrom = wasZoomed ? clampView(viewTo, scene.ws, scene.we) : fullView(scene.ws, scene.we);
         viewK.ms = 0;
-        slotKey = '';
       }
       kick();
     },
@@ -470,45 +261,39 @@ export function createTimeline(
       const now = now0();
       if (mv) moving = mv;
       scene.range = { ...r };
-      if (how === 'open' && !rm()) {
-        const ph = Math.min(r.end, Math.max(r.start, scene.playhead));
-        a.x = b.x = ph;
-        go(a, r.start, 240, now);
-        go(b, r.end, 240, now);
-        go(drawIn, 1, 240, now);
-        drawIn.x = drawIn.from = 0;
-      } else if (how === 'settle' && !rm()) {
-        go(a, r.start, 180, now);
-        go(b, r.end, 180, now);
-      } else {
-        go(a, r.start, 0, now);
-        go(b, r.end, 0, now);
-      }
+      const ms = how === 'settle' && !rm() ? 180 : 0;
+      go(a, r.start, ms, now);
+      go(b, r.end, ms, now);
       kick();
     },
     setOver(px) {
       over = px;
       kick();
     },
-    setLive(on) {
-      live = on;
-      kick();
-    },
     setHover(x) {
-      if (x !== null) lastHoverX = x;
-      const want = x === null || locked ? 0 : 1;
-      if (needle.to !== want) go(needle, want, want ? 180 : 130, now0());
-      kick();
-    },
-    setEngaged(on) {
-      const want = on ? 1 : 0;
-      if (engage.to !== want) go(engage, want, rm() ? 0 : 180, now0());
+      hoverX = locked ? null : x;
       kick();
     },
     setLocked(on) {
       locked = on;
-      if (on) go(needle, 0, 0, now0());
+      if (on) hoverX = null;
       kick();
+    },
+    setLit(to, ms = 180) {
+      if (lit.to !== to) go(lit, to, rm() ? 0 : ms, now0());
+      kick();
+    },
+    cut() {
+      const m = map(), xa = edgeX(m, 'start'), w = edgeX(m, 'end') - xa;
+      const piece = document.createElement('canvas');
+      const c = piece.getContext('2d');
+      if (!opts.film || !c || w < 4) return;
+      piece.width = w * dpr;
+      piece.height = (H - 6) * dpr;
+      piece.style.width = w + 'px';
+      c.setTransform(dpr, 0, 0, dpr, -xa * dpr, -3 * dpr);
+      opts.film(c, m, pal, xa, xa + w, NaN, null, 1, H);
+      return piece;
     },
     zoomTo(v, animate) {
       const next = clampView(v, scene.ws, scene.we);
@@ -525,16 +310,19 @@ export function createTimeline(
       kick();
     },
     zoomed: () => isZoomed(viewTo, scene.ws, scene.we),
-    resize(width, ratio) {
+    resize(width, ratio, height) {
       const w = Math.max(0, Math.round(width));
-      const d = Math.min(2, Math.max(1, ratio || 1));
-      if (w === W && d === dpr) return;
+      const d = clamp(ratio || 1, 1, 2);
+      const h = height || H;
+      if (w === W && d === dpr && h === H) return;
       W = w;
+      H = h;
       dpr = d;
       canvas.width = Math.round(W * dpr);
-      canvas.height = Math.round(G.height * dpr);
-      slotKey = '';
-      kick();
+      canvas.height = Math.round((opts.film ? H : G.height) * dpr);
+      // Resizing clears the bitmap. Repaint before the observer returns so
+      // the visible handles and the rail always use the same geometry.
+      if (W && !dead) paint();
     },
     setPalette(p) {
       pal = p;

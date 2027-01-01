@@ -79,6 +79,8 @@ test('a free mouse drag from 42 s to 57 s saves exactly that 15 s section', asyn
   // edge on the 0.1 s grid; there are no segment marks on an MP4 and the playhead (0) is far away.
   await dragRange(page, 42, 57, [0, 120]);
   await expect.poll(async () => (await selectedRange(page)).start).toBeGreaterThan(40);
+  // The bar draws on the next frame, so wait for the release to show instead of reading the last move.
+  await expect.poll(async () => (await selectedRange(page)).end).toBeCloseTo(57, 3);
   const range = await selectedRange(page);
   expect(range.start).toBeCloseTo(42, 3);
   expect(range.end).toBeCloseTo(57, 3);
@@ -87,7 +89,7 @@ test('a free mouse drag from 42 s to 57 s saves exactly that 15 s section', asyn
   console.log(`[free drag] range ${range.start}-${range.end}, readout ${JSON.stringify(readout)}`);
   expect(readout[0]).toMatch(/^0:42(\.0)?$/);
   expect(readout[1]).toMatch(/^0:57(\.0)?$/);
-  await expect(page.locator('momentsnip-bar .ro .len bdi')).toHaveText('15 s');
+  await expect(page.locator('momentsnip-bar .save .len bdi')).toHaveText('15 s');
 
   const download = page.waitForEvent('download', { timeout: 45_000 });
   await saveButton(page).click();

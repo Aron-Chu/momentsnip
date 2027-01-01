@@ -123,19 +123,58 @@ export function frameHashes(file: string): string[] {
 }
 
 const sourceHashes = new Map<string, string[]>();
+const sourcePictures = new Map<string, Buffer[]>();
+const PIC_W = 160, PIC_H = 90;
+
+/** Every decoded video frame as a small grey picture, in presentation order. */
+function framePictures(file: string): Buffer[] {
+  const r = spawnSync('ffmpeg', ['-hide_banner', '-v', 'error', '-i', file, '-map', '0:v:0', '-fps_mode', 'passthrough',
+    '-vf', `scale=${PIC_W}:${PIC_H}:flags=area`, '-pix_fmt', 'gray', '-f', 'rawvideo', '-'], { maxBuffer: 512 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`reading the frames of ${file} failed: ${r.stderr}`);
+  const size = PIC_W * PIC_H;
+  return Array.from({ length: r.stdout.length / size }, (_, i) => r.stdout.subarray(i * size, (i + 1) * size));
+}
+
+/** Mean difference of two pictures, in grey levels. */
+function difference(a: Buffer, b: Buffer): number {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i]! - b[i]!);
+  return sum / a.length;
+}
+
+/** The source frame each clip frame shows, for a clip whose picture was encoded again: the closest picture, or -1. */
+function matchPictures(clip: string, source: string): number[] {
+  let src = sourcePictures.get(source);
+  if (!src) sourcePictures.set(source, (src = framePictures(source)));
+  const out: number[] = [];
+  for (const pic of framePictures(clip)) {
+    // The first frame may be anywhere. After it, a dropped or repeated frame is still near the last one.
+    const last = out.at(-1) ?? -1;
+    const from = last < 0 ? 0 : Math.max(0, last - 5), to = last < 0 ? src.length : Math.min(src.length, last + 7);
+    let best = -1, least = 6;
+    for (let i = from; i < to; i++) {
+      const d = difference(pic, src[i]!);
+      if (d < least) [best, least] = [i, d];
+    }
+    out.push(best);
+  }
+  return out;
+}
 
 /**
- * Where a clip's frames sit in `source` (a stream copy of the same encode, so decoded frames are
- * bit-identical): the source time of its first and last frame, and whether every frame in between
- * follows its predecessor in the source. Times are frame index / fps.
+ * Where a clip's frames sit in `source`: the source time of its first and last frame, and whether every
+ * frame in between follows its predecessor in the source. Times are frame index / fps. A copied picture
+ * decodes bit for bit like the source; one encoded again to start on the chosen frame is matched
+ * frame by frame to the closest source picture.
  */
 export function locateInSource(clip: string, source: string, fps = 30): { first: number; last: number; frames: number; contiguous: boolean } {
   let src = sourceHashes.get(source);
   if (!src) sourceHashes.set(source, (src = frameHashes(source)));
   const index = new Map<string, number>();
   src.forEach((h, i) => index.set(h, i));
-  const got = frameHashes(clip).map((h) => index.get(h) ?? -1);
+  let got = frameHashes(clip).map((h) => index.get(h) ?? -1);
   if (got.length === 0) throw new Error(`${clip} has no video frames`);
+  if (got.some((i) => i < 0)) got = matchPictures(clip, source);
   const missing = got.filter((i) => i < 0).length;
   if (missing) throw new Error(`${missing} of ${got.length} frames of ${clip} are not frames of ${source}`);
   const contiguous = got.every((i, k) => k === 0 || i === got[k - 1]! + 1);

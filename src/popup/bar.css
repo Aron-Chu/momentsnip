@@ -1,0 +1,50 @@
+/*
+ * The picture of the clip bar in Settings. It follows the three controls under it, without a script: the width, the
+ * tools and the mascot. Nothing in it can be pressed. The bar itself is drawn by src/ui/styles.js.
+ */
+#live {
+  display:grid;place-items:end center;height:190px;margin:8px 0;padding:0 12px 14px;overflow:hidden;
+  border-radius:14px;background:#171114 url(bar.webp) 50%/cover;color:#faf9f4;font:600 12px/1.15 system-ui,sans-serif;
+}
+/* The picture stands for a video 960 px wide. */
+#live>div {container-type:inline-size;width:100%;min-width:216px}
+section:has([value="480"]:checked)>div>#live>div {width:50%}
+section:has([value="640"]:checked)>div>#live>div {width:67%}
+section:has([value="800"]:checked)>div>#live>div {width:83%}
+.dock,.tools>div {display:flex;gap:6px}
+.dock>i,.dock>em,.tools span {height:34px;border-radius:9px;background:#1e161bb8;backdrop-filter:blur(8px);display:grid;place-items:center}
+.dock>i {flex:0 0 34px}
+.dock>i::after {content:"";width:14px;height:14px;background:currentColor;clip-path:polygon(18% 6%,18% 94%,92% 50%)}
+.dock>i:nth-of-type(2)::after {clip-path:none;background:radial-gradient(circle,currentColor 1.5px,#0000 2px) 50%/5px 5px repeat-x}
+.dock>i:nth-of-type(3)::after {clip-path:polygon(8% 0,50% 42%,92% 0,100% 8%,58% 50%,100% 92%,92% 100%,50% 58%,8% 100%,0 92%,42% 50%,0 8%)}
+.dock>em {padding:0 10px;background:#e8ff5a;color:#0b0d00;font-style:normal;white-space:nowrap}
+/* The strip: the same video, darker outside the part that is kept. */
+.dock>span {
+  flex:1;position:relative;height:34px;border-radius:7px;
+  background:linear-gradient(90deg,#171114b0 8%,#0000 0 66%,#171114b0 0),url(bar.webp) 0/auto 100%;
+}
+.dock>span::after {content:"";position:absolute;inset:-2px 34% -2px 8%;border:3px solid #e8ff5a;border-radius:6px}
+.dock b {position:absolute;bottom:calc(100% + 1px);left:8%;padding:2px 6px;border-radius:7px 7px 0 0;background:#e8ff5a;color:#241c21;font-size:11px}
+.dock b+b {left:auto;right:34%}
+/* The mascot, in the outline of its mark. */
+.dock span>i {
+  position:absolute;left:37%;bottom:32px;width:96px;height:96px;margin:0 -48px;background:#ff895e;scale:0;transform-origin:50% 100%;
+  clip-path:path(evenodd,"M13 34L3 17Q0 7 12 10L38 19L55 6Q63 1 65 12L66 22Q90 24 93 45Q98 68 72 74L74 82Q75 91 62 87L46 78L34 78L21 89Q11 96 12 84L14 73Q2 68 3 54Q3 42 13 34ZM44 44a5 5 0 0 1 10 0v7a5 5 0 0 1-10 0zM64 44a5 5 0 0 1 10 0v7a5 5 0 0 1-10 0z");
+}
+section:has(#mascot:checked:enabled) .dock span>i {scale:.27}
+.tools {display:grid;grid-template-rows:0fr}
+.tools>div {flex-wrap:wrap;gap:0 6px;overflow:hidden}
+.tools span {height:26px;margin-top:7px;padding:0 9px;border-radius:7px;font-weight:500}
+section:has(#detail:checked) .tools {grid-template-rows:1fr}
+/* As on the bar itself, the strip takes a line of its own where there is little room. */
+@container(max-width:384px) {
+  .dock {flex-wrap:wrap}
+  .dock>span {order:-1;flex:1 0 100%}
+  .dock>em {margin-inline-start:auto}
+}
+@media(prefers-reduced-motion:no-preference) {
+  #live>div {transition:width .4s cubic-bezier(.2,1.2,.4,1)}
+  .tools {transition:grid-template-rows .3s cubic-bezier(.16,1,.3,1)}
+  .dock span>i {transition:scale .34s cubic-bezier(.2,1.4,.4,1)}
+}
+@media(forced-colors:active) {#live {forced-color-adjust:none}}

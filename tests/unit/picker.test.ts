@@ -1,19 +1,20 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BarModel, StopReason } from '../../src/shared/contracts';
+import type { BarCallbacks, BarModel, StopReason } from '../../src/shared/contracts';
 import type { ControllerDeps } from '../../src/content/deps';
 
 vi.mock('../../src/shared/i18n', () => ({
+  keepWords: () => {},
   t: (key: string, subs?: string | string[]) => (subs === undefined ? key : `${key}:${([] as string[]).concat(subs).join(',')}`),
 }));
 
 /** The no-video toast is a clip bar in its stop layout: keep the model it was created with. */
-const bars: { model: BarModel; destroyed: boolean }[] = [];
+const bars: { model: BarModel; cb: BarCallbacks; destroyed: boolean; el: HTMLElement }[] = [];
 vi.mock('../../src/ui/bar', () => ({
-  createClipBar: (model: BarModel) => {
-    const bar = { model, destroyed: false };
+  createClipBar: (model: BarModel, cb: BarCallbacks) => {
+    const bar = { model, cb, destroyed: false, el: document.createElement('momentsnip-bar') };
     bars.push(bar);
-    return { el: document.createElement('momentsnip-bar'), update() {}, place() {}, focus() {}, destroy: () => void (bar.destroyed = true) };
+    return { el: bar.el, update() {}, place() {}, focus() {}, destroy: () => void (bar.destroyed = true) };
   },
 }));
 
@@ -24,12 +25,13 @@ interface FakePill {
   click(): void;
   focused: number;
   destroyed: boolean;
+  at?: DOMRectReadOnly;
 }
 const pills: FakePill[] = [];
 const hints: { text: () => string; removed: boolean }[] = [];
 vi.mock('../../src/ui/pill', () => ({
-  GLASS: '',
   GLASS_SOLID: '',
+  above: (e: Element) => e.parentElement,
   createPill: (opts: { label: string; ariaLabel: string; onClick(): void }) => {
     const el = document.createElement('momentsnip-pill');
     el.tabIndex = 0;
@@ -38,7 +40,9 @@ vi.mock('../../src/ui/pill', () => ({
     pills.push(pill);
     return {
       el,
-      place() {},
+      place(r: DOMRectReadOnly) {
+        pill.at = r;
+      },
       focus() {
         pill.focused++;
         el.focus();
@@ -105,7 +109,7 @@ vi.mock('../../src/content/controller', () => ({
     current = h;
     return h;
   },
-  stopMessage: (reason: StopReason) => `stop:${reason}`,
+  stopState: (reason: StopReason) => ({ kind: 'stop', reason, message: `stop:${reason}` }),
 }));
 
 const { activatePicker, countVideos, endPicking, showNoVideoNotice } = await import('../../src/content/picker');
@@ -113,6 +117,9 @@ const { activatePicker, countVideos, endPicking, showNoVideoNotice } = await imp
 function rect(left: number, top: number, width: number, height: number): DOMRect {
   return { left, top, width, height, x: left, y: top, right: left + width, bottom: top + height, toJSON: () => ({}) } as DOMRect;
 }
+
+/** Not in jsdom. */
+globalThis.MediaStream ??= class {} as typeof MediaStream;
 
 /** jsdom has no layout or media: give a <video> a size and a duration. */
 function video(opts: { w?: number; h?: number; src?: string } = {}): HTMLVideoElement {
@@ -267,6 +274,72 @@ describe('activatePicker', () => {
     const e = video({ src: 'https://cdn.test/e.mp4' });
     activatePicker(document, deps(), 'https://cdn.test/e.mp4', undefined, undefined, b);
     expect(opened).toEqual([b, d, e]);
+  });
+
+  it('never opens another player in place of the right-clicked one, which left or changed file', () => {
+    const v = video({ src: 'https://cdn.test/new.mp4' });
+    expect(activatePicker(document, deps(), 'https://cdn.test/old.mp4')).toEqual({ videos: 1, tooSmall: 0 });
+    expect(opened).toHaveLength(0);
+    expect(pills).toHaveLength(0);
+    expect(bars.at(-1)!.model.state).toMatchObject({ kind: 'stop', message: 'stop:interrupted-player' });
+    // The same for a player the page feeds itself.
+    activatePicker(document, deps(), 'blob:https://site.test/1');
+    expect(opened).toHaveLength(0);
+    // It was too small to clip: that is the reason, and the other one is still not opened.
+    video({ src: 'https://cdn.test/small.mp4', w: 120, h: 60 });
+    activatePicker(document, deps(), 'https://cdn.test/small.mp4');
+    expect(opened).toHaveLength(0);
+    expect(bars.at(-1)!.model.state).toMatchObject({ kind: 'stop', message: 'stop:too-small' });
+    // A file it lists itself still names it.
+    const source = document.createElement('source');
+    source.src = 'https://cdn.test/old.mp4';
+    v.appendChild(source);
+    activatePicker(document, deps(), 'https://cdn.test/old.mp4');
+    expect(opened).toEqual([v]);
+  });
+
+  it('a stale right-click ends an open choice too, and its pills do nothing after', () => {
+    video({ src: 'https://cdn.test/a.mp4' });
+    video({ src: 'https://cdn.test/b.mp4' });
+    activatePicker(document, deps());
+    activatePicker(document, deps(), 'https://cdn.test/old.mp4');
+    expect(pills.every((p) => p.destroyed)).toBe(true);
+    pills[0]!.click();
+    expect(opened).toHaveLength(0);
+  });
+
+  it('a pill opens nothing after its player changed file, or after the choice was cancelled', () => {
+    const a = video({ src: 'https://cdn.test/a.mp4' });
+    video({ src: 'https://cdn.test/b.mp4' });
+    activatePicker(document, deps());
+    a.src = 'https://cdn.test/new.mp4';
+    pills[0]!.click();
+    expect(opened).toHaveLength(0);
+    expect(pills.every((p) => p.destroyed)).toBe(true);
+    activatePicker(document, deps());
+    endPicking();
+    pills.at(-1)!.click();
+    expect(opened).toHaveLength(0);
+  });
+
+  it('gives players stacked on one spot a pill each, one under the other', () => {
+    video();
+    video();
+    activatePicker(document, deps());
+    expect(pills.map((p) => p.at!.y)).toEqual([0, 36]);
+  });
+
+  it('opens from a pill whose player moved a little under the pointer, not from one that left', () => {
+    const [a, b] = [video(), video()];
+    activatePicker(document, deps());
+    a.getBoundingClientRect = () => rect(0, 20, 640, 360);
+    pills[0]!.click();
+    expect(opened).toEqual([a]);
+    current = null;
+    activatePicker(document, deps());
+    b.getBoundingClientRect = () => rect(0, 900, 640, 360);
+    pills.at(-1)!.click();
+    expect(opened).toEqual([a]);
   });
 
   it('a plain activation with a bar open focuses it', () => {
@@ -493,6 +566,13 @@ describe('no-video notice (#14, #47, #61)', () => {
     expect(status).not.toHaveBeenCalled();
   });
 
+  it('a camera, a call or a drawing: says there is no video to clip', async () => {
+    const v = video({ w: 640, h: 360 });
+    Object.defineProperty(v, 'srcObject', { value: new MediaStream() });
+    await showNoVideoNotice(document, deps(false));
+    expect(reason()).toBe('no-video');
+  });
+
   it('a big frame from another site with all-sites off: suggests Work on all sites', async () => {
     frame(640, 360);
     await showNoVideoNotice(document, deps(false));
@@ -556,6 +636,56 @@ describe('no-video notice (#14, #47, #61)', () => {
     answers[1]!({ allSites: false });
     await notice;
     expect(bars).toHaveLength(0);
+  });
+
+  it('does not offer permissions for a blocked embed', async () => {
+    vi.useFakeTimers();
+    frame(640, 360).src = 'https://blocked.localhost/embed/1';
+    await showNoVideoNotice(document, deps(false));
+    expect(reason()).toBe('blocked-player');
+    vi.advanceTimersByTime(9000);
+    expect(bars.at(-1)!.destroyed).toBe(false);
+  });
+
+  it('offers a player that its page shut in a tab of its own, which the worker opens', async () => {
+    const sendMessage = vi.fn(async () => ({ ok: true }));
+    vi.stubGlobal('chrome', { runtime: { sendMessage } });
+    await showNoVideoNotice(document, deps(), 0, 'blocked-host');
+    bars.at(-1)!.cb.onAction('open-player');
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith({ type: 'pc/open-player' });
+    expect(bars.at(-1)!.destroyed).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it('its Settings button opens settings and takes the notice away', async () => {
+    const sendMessage = vi.fn(async () => undefined);
+    vi.stubGlobal('chrome', { runtime: { id: 'ext', sendMessage } });
+    frame(640, 360);
+    await showNoVideoNotice(document, deps(false));
+    bars.at(-1)!.cb.onAction('open-settings');
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'pc/open-settings' });
+    expect(bars.at(-1)!.destroyed).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it('points to a video outside the viewport', async () => {
+    video().getBoundingClientRect = () => rect(0, 5000, 640, 360);
+    await showNoVideoNotice(document, deps(false));
+    expect(reason()).toBe('offscreen');
+  });
+
+  it('holds a timed notice until both pointer and focus have left', async () => {
+    vi.useFakeTimers();
+    await showNoVideoNotice(document, deps());
+    const b = bars.at(-1)!;
+    for (const name of ['pointerenter', 'focusin', 'pointerleave']) {
+      b.el.dispatchEvent(new Event(name));
+      vi.advanceTimersByTime(6001);
+      expect(b.destroyed).toBe(false);
+    }
+    b.el.dispatchEvent(new Event('focusout'));
+    vi.advanceTimersByTime(6001);
+    expect(b.destroyed).toBe(true);
   });
 
   it('dismisses itself after a few seconds', async () => {

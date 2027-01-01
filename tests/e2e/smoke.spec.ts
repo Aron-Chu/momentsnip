@@ -40,7 +40,7 @@ for (const pageName of ['mp4', 'hls']) {
     expect(await activate(session, page)).toEqual({ ok: true });
     await expect(bar(page)).toBeVisible();
     await waitForBarKind(page, 'ready');
-    await expect(page.locator('momentsnip-bar .ro .len bdi')).toHaveText(/30/);
+    await expect(page.locator('momentsnip-bar .save .len bdi')).toHaveText(/30/);
 
     const download = page.waitForEvent('download', { timeout: 45_000 });
     await saveButton(page).click();
@@ -72,4 +72,14 @@ test('the e2e-power build starts with "Work on all sites" on and boot.js registe
   } finally {
     await power.close();
   }
+});
+
+// Chrome drops a suggested key it uses itself, as it now does with Alt+Shift+C, and says nothing about it.
+test('Chrome gives Clip the shortcut the manifest suggests', async () => {
+  const [wanted, given] = await session.worker.evaluate(async () => [
+    chrome.runtime.getManifest().commands?.['clip-video']?.suggested_key?.default,
+    (await chrome.commands.getAll()).find((c) => c.name === 'clip-video')?.shortcut,
+  ]);
+  expect(wanted).toBeTruthy();
+  expect(given).toBe(wanted);
 });

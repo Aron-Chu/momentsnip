@@ -1,0 +1,1 @@
+export function barCSS(): string;

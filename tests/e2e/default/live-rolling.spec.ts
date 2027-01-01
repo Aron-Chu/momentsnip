@@ -190,6 +190,7 @@ test('a stationary 50–54 at 180p: a 503, then an empty playlist, then Try agai
   await markAt(page, 50, 'i');
   await markAt(page, 54, 'o');
   expect(await selectedRange(page)).toEqual({ start: 50, end: 54 });
+  await page.locator('momentsnip-bar button.more').click();
   await modeChip(page).locator('button[aria-haspopup="menu"]').click();
   await page.locator('momentsnip-bar [role="menuitemradio"]', { hasText: '180p' }).click();
   await expect(modeChip(page)).toContainText('180p');

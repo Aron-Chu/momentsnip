@@ -1,8 +1,8 @@
 /**
  * Everything the controller needs from outside the page: the engine, the
- * worker's registry and settings, the extension-context copy, saving and
- * recording. chromeDeps() is the extension's implementation; the demo page and
- * the unit tests pass their own.
+ * worker's registry and settings, the extension-context copy and saving.
+ * chromeDeps() is the extension's implementation; the demo page and the unit
+ * tests pass their own.
  */
 import {
   ClipError,
@@ -11,29 +11,28 @@ import {
   EXT_CLIP_PORT,
   BLOCKED_HOSTS,
   isBlockedUrl,
+  type EngineInfo,
   type EngineRequest,
   type EngineRunOptions,
   type ExtClipIn,
   type ExtClipOut,
   type MomentsnipEngine,
-  type Recorder,
+
   type Settings,
   type SourceCandidate,
   type ToWorker,
   type WorkerReplies,
 } from '../shared/contracts';
 import { t } from '../shared/i18n';
-import { createRecorder } from '../record/recorder';
-import { saveBlob } from './save';
 
 export interface ControllerDeps {
   getEngine(): Promise<MomentsnipEngine>;
   registry(): Promise<SourceCandidate[]>;
   status(): Promise<{ allSites: boolean; settings: Settings }>;
-  extClip(req: EngineRequest, filename: string, opts: EngineRunOptions): Promise<{ filename: string }>;
+  extClip(req: EngineRequest, filename: string, opts: EngineRunOptions): Promise<{ filename: string; info: EngineInfo }>;
   openHandoff(): void;
-  recorder: Recorder;
-  saveBlob(blob: Blob, filename: string): Promise<void>;
+
+  saveBlob(blob: Blob, filename: string): Promise<number | void>;
   pageTitle(): string;
   hostname(): string;
   fetchText?: typeof fetch;
@@ -70,7 +69,7 @@ function engineGlobal(): MomentsnipEngine | undefined {
   return (globalThis as unknown as Record<string, MomentsnipEngine | undefined>)[ENGINE_GLOBAL];
 }
 
-function extClip(req: EngineRequest, filename: string, opts: EngineRunOptions): Promise<{ filename: string }> {
+function extClip(req: EngineRequest, filename: string, opts: EngineRunOptions): Promise<{ filename: string; info: EngineInfo }> {
   return new Promise((resolve, reject) => {
     if (opts.signal?.aborted) return reject(new ClipError('cancelled'));
     let port: chrome.runtime.Port;
@@ -79,10 +78,8 @@ function extClip(req: EngineRequest, filename: string, opts: EngineRunOptions): 
     } catch {
       return reject(lost());
     }
-    let settled = false;
+    // Only the first of several ends counts: a promise settles once.
     const finish = (fn: () => void): void => {
-      if (settled) return;
-      settled = true;
       opts.signal?.removeEventListener('abort', onAbort);
       fn();
     };
@@ -104,7 +101,7 @@ function extClip(req: EngineRequest, filename: string, opts: EngineRunOptions): 
     };
     port.onMessage.addListener((m: ExtClipOut) => {
       if (m.type === 'progress') opts.onProgress?.(m.fraction);
-      else if (m.type === 'done') finish(() => resolve({ filename: m.filename }));
+      else if (m.type === 'done') finish(() => resolve(m));
       else if (m.type === 'error') finish(() => reject(new ClipError(m.code, m.message)));
     });
     port.onDisconnect.addListener(() => finish(() => reject(lost())));
@@ -117,8 +114,7 @@ function extClip(req: EngineRequest, filename: string, opts: EngineRunOptions): 
 
 export function chromeDeps(): ControllerDeps {
   let engine: Promise<MomentsnipEngine> | null = null;
-  return {
-    getEngine() {
+  function getEngine(): Promise<MomentsnipEngine> {
       const ready = engineGlobal();
       if (ready) return Promise.resolve(ready);
       engine ??= (async () => {
@@ -132,23 +128,34 @@ export function chromeDeps(): ControllerDeps {
       // A failed injection may succeed next time (for example after a reload of the page).
       engine.catch(() => (engine = null));
       return engine;
-    },
+  }
+  return {
+    getEngine,
     async registry() {
       return (await send({ type: 'pc/registry-get' }))?.candidates ?? [];
     },
     async status() {
-      const s = await send({ type: 'pc/status' });
-      return s ? { allSites: s.allSites, settings: s.settings } : { allSites: false, settings: { ...DEFAULT_SETTINGS } };
+      return await send({ type: 'pc/status' }) ?? { allSites: false, settings: { ...DEFAULT_SETTINGS } };
     },
     extClip,
     openHandoff() {
       if (__PC_HANDOFF__) void send({ type: 'pc/open-handoff' });
     },
-    recorder: createRecorder(),
-    saveBlob: (blob, filename) => saveBlob(blob, filename),
+
+    async saveBlob(blob, filename) {
+      const url = await (await getEngine()).save!(blob, filename);
+      // The click says nothing about what came of it. With all sites on, Chrome does.
+      for (const ms of [80, 250, 700, 1500]) {
+        await new Promise((done) => setTimeout(done, ms));
+        const r = await send({ type: 'pc/landed', url });
+        if (r?.ok !== false) return undefined;
+      }
+      throw new ClipError('unknown', t('noticeSaveBlocked'));
+    },
     pageTitle: () => document.title,
     // R8 covers the whole tab: a frame inside a blocked page answers with that page's host.
     hostname: () => {
+      if (window === top && location.protocol === 'file:') return location.hostname;
       const chain = [...location.ancestorOrigins];
       if (origin === 'null' || chain.includes('null') || (window !== top && !chain.length)) return BLOCKED_HOSTS[0] ?? '';
       return new URL(chain.find((o) => isBlockedUrl(o)) ?? location.href).hostname;

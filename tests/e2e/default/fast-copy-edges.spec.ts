@@ -58,6 +58,26 @@ async function openBar(page: Page, url: string): Promise<void> {
   await expect(modeChip(page)).toContainText('Fast copy');
 }
 
+test('a clip chosen between key frames starts on that frame, with nothing from before it in the file', async () => {
+  const page = await session.context.newPage();
+  const downloads = collectDownloads(page);
+  await openBar(page, pages.url + '/pages/mp4.html');
+  await dragRange(page, 41.35, 55, [0, 120]);
+  const range = await selectedRange(page);
+  await expect(message(page)).toHaveAttribute('tabindex', '0');
+  await saveButton(page).click();
+  await waitForBarKind(page, 'saved');
+  await expect(page.locator('momentsnip-bar').locator('.toast')).not.toContainText('from before your start');
+  await expect.poll(() => downloads.length).toBe(1);
+  const file = await downloads[0]!.path();
+  // The frames a player shows, and those one that ignores edit lists shows, are the same ones.
+  const count = (ignore: string): number =>
+    Number(execFileSync('ffprobe', ['-v', 'error', '-ignore_editlist', ignore, '-count_frames', '-select_streams', 'v:0',
+      '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', file]).toString().trim());
+  expect(count('1')).toBe(count('0'));
+  expectClipLength(file, range.end - range.start);
+});
+
 function expectClipLength(file: string, length: number): void {
   const info = probeFile(file);
   expect(info.format).toContain('mp4');
@@ -142,12 +162,13 @@ test('a server without Range support: warn first, then "Download the whole file 
   proxy = await startLoggingProxy(media.url);
   const page = await session.context.newPage();
   const downloads = collectDownloads(page);
+  // A link of about 5 MB/s: on loopback the kernel's socket buffers alone take ~4 MB before any
+  // cancel can land, so the unpaced byte count measured the machine, not when Momentsnip stopped.
+  // From the start: the bar asks for the file once when it opens, and Save once more.
+  proxy.pace({ bytes: 64 * 1024, everyMs: 12 });
   await openBar(page, `${pages.url}/pages/mp4.html?media=${proxy.url}`);
   const range = await selectedRange(page);
 
-  // A link of about 5 MB/s: on loopback the kernel's socket buffers alone take ~4 MB before any
-  // cancel can land, so the unpaced byte count measured the machine, not when Momentsnip stopped.
-  proxy.pace({ bytes: 64 * 1024, everyMs: 12 });
   await saveButton(page).click();
   await waitForBarKind(page, 'notice');
   await expect(message(page)).toHaveText("This server can't send just a section. Saving it means downloading the whole file first.");
@@ -218,35 +239,18 @@ test('a 10 s MP4 under one read block, from a server without Range: asked first,
   expect(Math.abs(where.first - 3)).toBeLessThanOrEqual(1e-6);
 });
 
-test('a media origin without CORS (default build): the notice names "Work on all sites" and offers no recording that cannot work', async () => {
+test('a media origin without CORS (default build): the notice names "Work on all sites"', async () => {
   media = await startFixtureServer({ cors: false });
   const page = await session.context.newPage();
   const downloads = collectDownloads(page);
   // localhost vs 127.0.0.1: another origin, and it answers without Access-Control-Allow-Origin.
   await openBar(page, `${pages.url}/pages/crossorigin-mp4.html?media=http://localhost:${media.port}`);
-  // The premise of "no recording": the element has no crossorigin attribute, so a capture of it is tainted.
-  const capture = await page.evaluate(async () => {
-    const v = document.querySelector('video')! as HTMLVideoElement & { captureStream(): MediaStream };
-    try {
-      const rec = new MediaRecorder(v.captureStream());
-      rec.start();
-      await new Promise((r) => setTimeout(r, 50));
-      rec.stop();
-      return 'recorded';
-    } catch (e) {
-      return (e as Error).name;
-    }
-  });
-  expect(capture).toBe('SecurityError');
-
   await saveButton(page).click();
   await waitForBarKind(page, 'notice');
   await expect(message(page)).toHaveText(
-    'This page blocks direct copying. Right-click Momentsnip, choose Options and turn on Work on all sites. Then try saving again.',
+    'This page blocks direct copying. Open settings and turn on Work on all sites. Then try saving again.',
   );
-  // No action at all: neither "Record it instead" nor a retry that would fail the same way.
-  await expect(page.locator('momentsnip-bar .acts button')).toHaveCount(0);
-  await expect(page.locator('momentsnip-bar button', { hasText: /record/i })).toHaveCount(0);
+  await expect(page.locator('momentsnip-bar .acts button')).toHaveText(['Open settings']);
   // The mode chip still says what Save does; Save stays offered for after the switch is on.
   await expect(modeChip(page)).toContainText('Fast copy');
   await expect(saveButton(page)).toBeVisible();
@@ -276,7 +280,7 @@ test('the media origin drops off the network mid-save: a retry notice, and Try a
   // …and it looks it: the one lime action, with Save quiet until the notice is answered (the class alone was there before).
   const fill = (sel: string) => page.locator(sel).evaluate((b) => getComputedStyle(b).backgroundColor);
   await expect.poll(() => fill('momentsnip-bar .acts button.primary'), { message: 'the main action is lime' }).toBe('rgb(232, 255, 90)');
-  await expect.poll(() => fill('momentsnip-bar button.save'), { message: 'Save steps back' }).toBe('rgba(255, 255, 255, 0.08)');
+  await expect.poll(() => fill('momentsnip-bar button.save'), { message: 'Save steps back' }).toBe('rgb(36, 28, 33)');
   await expect(page.locator('momentsnip-bar section.bar')).toHaveAttribute('data-kind', 'notice');
   await expect.poll(() => focusedInBar(page)).toContain('save');
 
@@ -304,7 +308,7 @@ test('Cancel during a save stops its requests and leaves no download', async () 
 
   await cancelButton(page).click();
   await waitForBarKind(page, 'notice');
-  await expect(message(page)).toHaveText('Save cancelled. Nothing was downloaded.');
+  await expect(message(page)).toHaveText('Save cancelled. No clip was saved.');
   // The browser dropped the held request: the engine stopped fetching.
   await expect.poll(() => proxy!.fetches().filter((r) => r.state === 'held' || r.state === 'open').length).toBe(0);
   const fetched = proxy.fetches().length;
@@ -330,7 +334,7 @@ for (const cancel of [false, true]) {
     if (cancel) await cancelButton(page).click();
     await waitForBarKind(page, 'notice', cancel ? 3000 : 25_000);
     if (cancel) {
-      await expect(message(page)).toHaveText('Save cancelled. Nothing was downloaded.');
+      await expect(message(page)).toHaveText('Save cancelled. No clip was saved.');
     } else {
       await expect(message(page)).toContainText('network problem');
       await expect(actionButton(page, 'Try again')).toBeVisible();
@@ -341,16 +345,17 @@ for (const cancel of [false, true]) {
 }
 
 test('a single 206 body that makes progress for longer than the idle deadline still saves', async () => {
-  // Use one socket. Time the first 160 KiB on the wire, independently of
+  // Use one socket. Time the first 128 KiB on the wire, independently of
   // downstream retries, file processing and subsequent range requests.
-  const slow = paced({ bytes: 8192, everyMs: 900, pieces: 20 });
+  // It is the bar's own first read of the file, which Save waits for.
+  const slow = paced({ bytes: 8192, everyMs: 1100, pieces: 16 });
   let bytes = 0;
   let first = 0;
   let elapsed = 0;
   slow.on('data', (chunk: Buffer) => {
     if (!bytes) first = performance.now();
     bytes += chunk.length;
-    if (!elapsed && bytes >= 160 * 1024) elapsed = performance.now() - first;
+    if (!elapsed && bytes >= 128 * 1024) elapsed = performance.now() - first;
   });
   media = await startFixtureServer({ firstFetchRange: slow });
   const page = await session.context.newPage();
@@ -360,7 +365,7 @@ test('a single 206 body that makes progress for longer than the idle deadline st
   await saveButton(page).click();
   const file = await (await download).path();
   await waitForBarKind(page, 'saved');
-  expect(bytes).toBeGreaterThanOrEqual(160 * 1024);
+  expect(bytes).toBeGreaterThanOrEqual(128 * 1024);
   expect(elapsed).toBeGreaterThan(15_000);
   expectClipLength(file, range.end - range.start);
 });

@@ -25,57 +25,87 @@
   <a href="docs/REQUIREMENTS.md">Requirements</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
   <a href="docs/DESIGN.md">Design</a> ·
+  <a href="CHANGELOG.md">Changes</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="SECURITY.md">Security</a>
 </p>
 
-![The Momentsnip bar under a video on a test page: a 30-second section from 0:30 to 1:00 is selected, with Fast copy, MP4, 360p and a Save clip button](docs/readme/bar-under-video.png)
+![The Momentsnip bar under a video on a test page: pictures of the video along a timeline, the first minute marked, and under it the times, Settings, More and a Save clip button](docs/readme/bar-under-video.png)
 
-Momentsnip requests the video from the site serving it and saves the clip on
-your computer. It has no server of its own, no account and no analytics.
+That is the whole tool. Someone is watching a two-minute video and wants the
+first minute of it. They start Momentsnip, drag the edges of the bar around that
+part and choose **Save clip**. The part they chose lands in Downloads as an MP4,
+and the player stays free while Momentsnip copies it.
 
-## Try the release build
+**Privacy, in one line:** Momentsnip asks only the site that serves the video for
+it, saves the clip on your computer, and has no server of its own, no account and
+no analytics.
 
-From a clean checkout:
+## Install from source
+
+You need [Node.js](https://nodejs.org/) 22.12 or newer, Git and Chrome 120 or
+newer. Three commands, the same in every shell:
 
 ```sh
-npm ci
-npm run build:store   # writes dist/store
+git clone https://github.com/Aron-Chu/momentsnip.git
+npm ci --prefix momentsnip
+npm run build:store --prefix momentsnip
 ```
 
 1. Open `chrome://extensions`, turn on Developer mode, choose **Load unpacked**
-   and pick `dist/store`. This is the build that goes to the Chrome Web Store,
-   with its restrictions.
+   and pick the folder `momentsnip/dist/store`. This is the build that goes to the
+   Chrome Web Store, with its restrictions. Chrome doesn't update a copy loaded
+   this way.
 2. Open a page with a video. Start Momentsnip in one of these ways:
    - click the Momentsnip toolbar icon once. Pin it from Chrome’s Extensions menu for quick access. If the icon shows **!**, hover over it for the reason.
    - right-click the video (or the page) and choose **Clip a section**;
    - press a keyboard shortcut. Chrome may not assign one. The settings page shows the
      current shortcut, and you can choose one at `chrome://extensions/shortcuts`.
-3. Drag the two handles or use the arrow keys, then choose **Save clip**.
+3. Drag the two times, or use the arrow keys, then choose **Save clip**.
    Check Chrome's downloads for the finished file.
 
-The bar says how the clip is made before you save:
+**How a clip is made.** Momentsnip copies the section from the video’s own
+file or stream. It doesn’t play or record it, so your player stays free. The
+clip plays from your start. When the video has no complete picture at
+that point, Momentsnip encodes the picture again from there, which takes
+longer than a plain copy. It can do that for clips of up to 2 minutes on
+secure (https) pages. Where it can’t, the file keeps a hidden lead-in before
+your start, and Momentsnip says how many seconds once the clip is saved. Some
+apps show that lead-in. Up to 0.1 s before your start, or a frame after your
+end, can stay without a message. **If the footage just before your start is private,
+check the file before you share it.**
 
-- **Fast copy** copies the encoded video without re-encoding it. The file can
-  contain a few frames just before the start or just after the end, so that the
-  first frames decode correctly. Players that honor MP4 edit lists hide these
-  frames. Other players may show them. **If the footage around your selection
-  is private, do not share a fast copy as it is.** Re-encode the clip in a video
-  editor and check it before sharing.
-- **Real-time recording** plays and records the selection when the site offers
-  nothing to copy. It takes as long as the clip. Players with a blob source
-  use WebM so the recording can handle a change of resolution. Other sources
-  use MP4 when available. A recording can include
-  full-volume sound even when the player is muted. If Chrome records no
-  data, Momentsnip skips the download. On older Chrome versions, unmute
-  the player and raise its volume before trying again. If motion looks
-  choppy at 4K, choose 1080p or 720p in the player before recording again.
-  Momentsnip leaves the player’s quality setting up to you.
+**When a video can’t be copied.** The bar says so before you save, keeps the
+times you chose and offers **Try again** and, where it could help, **Open
+settings**. Nothing is saved when Momentsnip can’t tell which file belongs to
+the video you chose, or can’t find its sound.
 
 Momentsnip stops on protected video. The release build is also turned off for
 one video service, including its players embedded on other pages, and says so
 there.
 
+## Report a problem
+
+Use the [problem form](https://github.com/Aron-Chu/momentsnip/issues/new?template=bug.yml).
+It asks for your Momentsnip version, which `chrome://extensions` shows under
+**Details**. The form is public, so leave out private links. Found a way to
+misuse Momentsnip? Report that privately instead: see [SECURITY.md](SECURITY.md).
+
 ## What it asks for and what it keeps
+
+Installing it gives Momentsnip no access to any site, and Chrome shows no
+permission warning. This is every permission it has, by the name in the manifest:
+
+| Permission | When | What it is for |
+| --- | --- | --- |
+| `activeTab` | always | Read the tab you are on, only after you start Momentsnip there. |
+| `scripting` | always | Put the clip bar into that tab. |
+| `contextMenus` | always | Add **Clip a section** to the right-click menu. |
+| `storage` | always | Keep your settings. Until Chrome restarts, also the saves in progress and, with **Work on all sites**, the video addresses it noticed. |
+| `offscreen` | always, used only with **Work on all sites** | Copy a clip in a hidden page of the extension when the site refuses the page’s own request. |
+| `webRequest` | always, used only with **Work on all sites** | Notice which addresses are video. Until you turn the switch on, Chrome tells it nothing. It can’t block or change a request. |
+| `<all_urls>` | only if you turn on **Work on all sites** | Show **Clip** on any page, reach embedded players, and copy from sites that refuse the page’s own request. |
+| `downloads` | only if you turn on **Work on all sites** | Save those copies, and show you the file. |
 
 **Without Work on all sites.** Momentsnip reads a page only when you start it there: the toolbar
 button, **Clip a section** in the right-click menu or your shortcut. Chrome
@@ -85,30 +115,40 @@ then gives it that tab until the tab loads another page.
 things in one prompt: to read and change all your data on all websites, and to
 manage your downloads. With it on, Momentsnip:
 
-- shows a **Clip** button when you rest the pointer on a video;
+- can show a **Clip** button when you rest the pointer on a video if you allow it in Options.
 - reaches players embedded from another site;
 - copies from sites that refuse the page's own requests, saving through
   Chrome's downloads;
-- notes the addresses of videos each tab loads, to find the right source. It
-  forgets them when the tab closes or loads a new page, when you turn the
-  switch off, and when Chrome restarts. After you turn the switch on, Chrome
-  passes these addresses to Momentsnip only from its next restart; until then
-  the Clip button finds the video from the page itself.
+- can remember media addresses in this browser session while hover is on,
+  outside Quiet mode and your site exceptions. It forgets addresses when
+  the tab closes or loads a new page, discovery pauses, the exceptions change,
+  access is revoked or Chrome restarts. After granting access, some Chrome
+  versions may need a restart before they report media requests. In the meantime
+  Momentsnip can still use the player on the page.
 
 For media loaded by a site's scripts, Momentsnip checks that the same page
 loaded that address directly before adding it to the session list. Redirected
 or slow requests and pages that hide loading times can leave gaps. If the
-player offers no other source to copy, Momentsnip may offer recording instead.
+player offers no other source, Momentsnip says that it can’t find a file to
+copy.
 
-After you allow access, reload video pages that were already open. New pages
-pick up the hover button automatically. Opening settings never starts a clip
-or injects code into an existing video page.
+After you allow access, reload open video pages to see Clip. New pages use
+your saved hover preference. If Fast copy is missing after the first grant,
+restart Chrome and reopen the video. In a clean profile Chrome can show
+Clip before it delivers media requests to the extension. A restart cannot
+make a protected or incompatible video copyable. Opening settings never
+starts a clip or injects code into an existing page.
+
+If the Clip button doesn’t appear, or the page seems to have forgotten its video,
+click the toolbar button instead, or close the page and open it again.
 
 Turning the switch off gives both permissions back and removes the Clip buttons
 from pages that are already open.
 
-**Media requests.** To save a section, Momentsnip requests that part of the
-video from the site serving it. When a server can't send just a section,
+**Media requests.** While the clip bar is open, Momentsnip reads parts of the
+video to draw its picture timeline, unless your browser is set to save data. It
+stops when you close the bar. To save a section, Momentsnip requests that part
+of the video from the site serving it. When a server can't send just a section,
 Momentsnip asks before it downloads the whole file, however small the file is,
 and keeps nothing of the answer it stopped (the browser may already have
 received some of it). On a live stream, only a section that is still in the
@@ -119,10 +159,39 @@ started” means the page handed the clip to Chrome. Check the list for progress
 and the final filename. With Work on all sites enabled, Momentsnip can also
 save through Chrome’s downloads API. “Saved” means Chrome confirmed completion.
 
+### Choose how much Momentsnip shows
+
+Right-click the toolbar icon and choose **Options**. You can also choose
+the gear on the clip bar. Changes save in this browser.
+
+| If you want to… | In Options |
+| --- | --- |
+| Clip only when you ask | Leave **Work on all sites** off. Start with the toolbar, shortcut or right-click menu. |
+| Keep manual access to embedded players without passive discovery | Leave **Work on all sites** on and turn off **Show Clip on hover**. |
+| Keep Clip out of the way of a player’s controls | Set **Button position** to **Top left** or **Top right**. This moves the hover button. |
+| Hide Clip on particular sites | Under **Hide Clip on these sites**, type a domain such as `example.com` and choose **Add**. Choose **Remove** beside a site to show Clip there again. |
+| Hide the hover button and skip visual effects | Turn on **Quiet mode**. The next bar opens without blur or animation. Turning Quiet mode off restores your previous button choice. |
+| Make the bar wider or more precise | Choose **Default width** and **Show all controls when the bar opens**. In a clip, choose **More tools** (the three dots) to change the width for that clip or choose **Fit video**. |
+
+A site exception covers that domain and its subdomains. It also covers an
+embedded player when its own origin or an available parent origin matches.
+The list starts empty. Only the names you enter are stored in this profile.
+An exception hides the hover button and prevents background source discovery
+there. Quiet mode and switching off hover both pause discovery everywhere.
+You can still choose a player manually. To return the permissions to Chrome,
+turn off **Work on all sites**.
+
+If a feed moves, Clip waits for the same player to settle again. If the page
+replaces the video, move the pointer over the new one. When you deliberately
+open the multi-video picker, its outlines follow their players.
+The tutorial and limits links open momentsnip.com when you choose them.
+
+### Local files and limits
+
 **Storage.** Momentsnip keeps no history of what you clip. While Chrome runs,
 it uses Chrome's session storage, which stays in memory and is cleared when
-Chrome restarts, for the noted video addresses, saves still in progress and
-tabs whose toolbar button shows an error mark. While preparing the clip,
+Chrome restarts, for the noted video addresses and saves still in progress.
+Chrome handles each tab’s toolbar error badge. While preparing the clip,
 Chrome can use temporary disk space in addition to the final download.
 For large clips, allow room for roughly twice the file size. Choose
 **Open Chrome downloads** in Options to find the saved file or check progress.
@@ -131,12 +200,13 @@ If no data arrives for 15 seconds, try the save again. When using the extra
 site access, some media links that redirect to another address will fail.
 If you turn access off during a save, check Downloads before retrying.
 
-**Limits.** A clip is 1 second to 10 minutes with Fast copy, and up to
-5 minutes with Real-time recording. The video must be at least 200 × 112 pixels
-on screen.
+**Limits.** A clip is 1 second to 10 minutes. The video must be at least
+200 × 112 pixels on screen. Momentsnip clips videos on web pages, not video
+files on your computer; a video editor can cut those.
 
-The settings page’s **Help**, **Privacy** and **Report a problem** links open
-momentsnip.com in a new tab, only when you click them.
+The settings page’s links open momentsnip.com in a new tab, only when you click
+them. One row says what **Momentsnip Desktop**, a separate Windows app, adds. Its
+link opens the page that says if the app is out.
 
 What it is for, the rules it follows and its known limits:
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md). How it is built:
@@ -171,8 +241,9 @@ state of the bar).
 | Command | Output | Use |
 |---|---|---|
 | `npm run build:store` | `dist/store` | the Web Store package, with the blocked-site list and no Tiltup hand-off |
+| `npm run package:store` | `dist/Momentsnip-<version>.zip` and a SHA-256 sidecar | Rebuild, check the archive’s exact contents, size and manifest, and print the hash. Requires Python 3.10+ on PATH as `python`. |
 | `npm run build` | `dist/dev` | local use, no blocked sites, the Tiltup hand-off |
-| `npm run build:e2e` | `dist/e2e` | test build with a test hook and no hand-off; never ship |
+| `npm run build:e2e` | `dist/e2e` | test build with a test hook and no hand-off; never ship. `e2e-power` has Work on all sites on from the start |
 
 ### Checks
 
@@ -185,8 +256,12 @@ The engine and end-to-end tests need `ffmpeg` and `ffprobe` on the PATH; test
 media is generated on first run. The end-to-end suite needs Playwright's
 Chromium (`npx playwright install chromium`).
 
+Want to change something? Read [CONTRIBUTING.md](CONTRIBUTING.md) first. How a
+version gets out is in [docs/RELEASING.md](docs/RELEASING.md).
+
 ## Licence
 
 Apache-2.0: see [`LICENSE`](./LICENSE) and [`NOTICE`](./NOTICE). Third-party
 software bundled into the extension is listed in
-[`static/THIRD-PARTY-NOTICES.txt`](./static/THIRD-PARTY-NOTICES.txt).
+[`static/THIRD-PARTY-NOTICES.txt`](./static/THIRD-PARTY-NOTICES.txt). The licence
+covers the code. If you publish your own version, give it another name and icon.
