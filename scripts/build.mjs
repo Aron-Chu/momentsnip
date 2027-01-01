@@ -62,8 +62,10 @@ const compactStyles = {
       const { code } = await transform(inline, {
         loader: 'css', target: 'chrome120', minify: true, legalComments: 'none',
       });
-      const css = code.trim();
-      return { contents: 'export const barCSS = () => ' + JSON.stringify(css) };
+      // Escape the characters that are safe in a string but not in every script.
+      const css = JSON.stringify(code.trim()).replace(/[<>\u2028\u2029]/g,
+        (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+      return { contents: 'export const barCSS = () => ' + css };
     });
   },
 };
