@@ -45,7 +45,7 @@ test('hostile page CSS (RTL, all:unset !important, max z-index overlays): the ba
     const cs = getComputedStyle(el);
     return { size: cs.fontSize, color: cs.color, family: cs.fontFamily };
   });
-  expect(save.size).toBe('13px');
+  expect(save.size).toBe('14px');
   expect(save.family).not.toMatch(/Impact/i);
   expect(save.color).not.toBe('rgb(255, 0, 255)');
 
@@ -141,7 +141,7 @@ test('live HLS: the range cannot pass the live edge; a save from the seekable wi
   expect(range.end - range.start).toBeCloseTo(10, 1);
   expect(range.end).toBeLessThanOrEqual(edge.seekEnd);
 
-  // The live fixture is fMP4 HLS the engine can copy: the save must succeed (review finding 59). Any notice
+  // The live fixture is fMP4 HLS the engine can copy: the save must succeed. Any notice
   // here, however honest its sentence, is a failed save and fails the test with that sentence.
   const download = page.waitForEvent('download', { timeout: 45_000 });
   await saveButton(page).click();
@@ -167,19 +167,21 @@ test('the toolbar has no popup and Chrome Options opens the access and shortcut 
   const page = settingsPage()!;
   await expect(page.locator('body')).toHaveAttribute('data-ready', '');
   await expect(page.locator('#title')).toHaveText('Momentsnip settings');
-  await expect(page.locator('#status')).toContainText('Click Momentsnip in the toolbar');
+  await expect(page.locator('#popupStatusOnClick')).toContainText('Click Momentsnip in the toolbar');
   await expect(page.locator('#clip')).toHaveCount(0);
   const sw = page.getByRole('switch', { name: 'Work on all sites' });
   await expect(sw).toHaveAttribute('aria-checked', 'false');
-  await expect(page.locator('#rights')).toHaveText('Only clip video you have the right to use.');
-  await expect(page.locator('#all-summary')).toContainText('all sites and downloads');
-  await expect(page.locator('#all-summary')).toBeVisible();
-  await expect(page.locator('#all-summary')).toContainText('To find video sources, Momentsnip temporarily saves media addresses in this browser.');
-  await expect(page.locator('#all-hint')).toBeHidden();
-  await page.locator('#access-label').click();
+  await expect(page.locator('#rightsLine')).toHaveText('Only clip video you have the right to use.');
+  await expect(page.locator('#all-summary')).toContainText('Adds a Clip button to videos and copies from more sites.');
+  await expect(page.locator('#all-hint')).toBeVisible();
+  await expect(page.locator('#all-hint')).toContainText('With hover on, Momentsnip notes video addresses in this browser');
+  await expect(page.locator('#hover')).toBeHidden();
+  await expect(page.locator('#side')).toBeHidden();
+  await expect(page.locator('#quiet')).toBeEnabled();
+  await expect(page.locator('#except')).toBeHidden();
   await expect(page.locator('#all-hint')).toContainText('read and change all your data');
   const shortcut = page.locator('#shortcut');
   await expect(shortcut).not.toBeEmpty();
   const [settings] = await Promise.all([session.context.waitForEvent('page'), shortcut.click()]);
-  await expect(settings).toHaveURL('chrome://extensions/shortcuts');
+  await expect(settings).toHaveURL(/^(chrome|edge):\/\/extensions\/shortcuts$/);
 });

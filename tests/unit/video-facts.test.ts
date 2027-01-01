@@ -39,6 +39,14 @@ describe('readVideoFacts', () => {
     expect(f).toMatchObject({ duration: Infinity, live: true, windowStart: 3600, windowEnd: 3720 });
   });
 
+  it('never joins disconnected DVR windows across a gap', () => {
+    const seekable = ranges([35500, 35700], [35700, 35800], [36000, 36200]);
+    const at = (currentTime: number) => readVideoFacts(fake({ duration: Infinity, seekable, currentTime }));
+    expect(at(35600)).toMatchObject({ windowStart: 35500, windowEnd: 35800 });
+    expect(at(35900)).toMatchObject({ windowStart: 36000, windowEnd: 36200 });
+    expect(at(36100)).toMatchObject({ windowStart: 36000, windowEnd: 36200 });
+  });
+
   it('treats NaN duration with seekable ranges as live', () => {
     expect(readVideoFacts(fake({ duration: NaN, seekable: ranges([5, 65]) }))).toMatchObject({ live: true, windowStart: 5, windowEnd: 65 });
   });

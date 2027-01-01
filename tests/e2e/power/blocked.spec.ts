@@ -143,7 +143,7 @@ test('an allowed player embedded in a blocked page gets no Clip button and no re
   const frameBar = (p: Page) => p.frameLocator('#player').locator('momentsnip-bar section.bar');
   expect(await activate(session, inBlocked)).toEqual({ ok: true });
   await expect(frameBar(inBlocked)).toHaveAttribute('data-kind', 'stop');
-  await expect(frameBar(inBlocked)).toContainText('turned off on this site');
+  await expect(frameBar(inBlocked)).toContainText('turned off for this player');
   expect(await activate(session, control)).toEqual({ ok: true });
   await expect(frameBar(control)).toHaveAttribute('data-kind', 'ready', { timeout: 30_000 });
 });

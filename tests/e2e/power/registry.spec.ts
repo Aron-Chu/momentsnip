@@ -71,7 +71,7 @@ test('the registry holds the .m3u8 for that tab and frame, detection uses it, an
   await hideResourceTiming(page);
   await activateWith(session.worker, page);
   // Fast copy of the HLS stream, which the page itself no longer reveals.
-  await expect(modeChip(page).locator('.chip')).toHaveAttribute('data-mode', 'fast');
+  await expect(modeChip(page)).toContainText('Fast copy');
   await expect(modeChip(page)).toContainText('HLS');
   const download = page.waitForEvent('download', { timeout: 45_000 });
   await saveButton(page).click();
@@ -93,12 +93,13 @@ test('the registry holds the .m3u8 for that tab and frame, detection uses it, an
   await expect.poll(() => mirrorTabIds(session!.worker)).not.toContain(tabId);
 });
 
-test('control: without "Work on all sites" the same hidden playlist cannot be found, so the bar records', async () => {
+test('control: without "Work on all sites" the same hidden playlist cannot be found, so nothing can be copied', async () => {
   session = await launchWithExtension('e2e');
   const { page } = await openHls(session);
   await hideResourceTiming(page);
-  await activateWith(session.worker, page);
-  await expect(modeChip(page).locator('.chip')).toHaveAttribute('data-mode', 'record');
+  expect(await activate({ worker: session.worker }, page)).toEqual({ ok: true });
+  await expect(page.locator('momentsnip-bar #pc-msg')).toContainText("can't find this video's file");
+  await expect(modeChip(page).locator('.chip')).toHaveCount(0);
 });
 
 test('after the service worker is stopped, the registry and the boot.js registration survive', async () => {
@@ -130,7 +131,7 @@ test('after the service worker is stopped, the registry and the boot.js registra
   await popup.close();
   await hideResourceTiming(page);
   await activateWith(worker, page);
-  await expect(modeChip(page).locator('.chip')).toHaveAttribute('data-mode', 'fast');
+  await expect(modeChip(page)).toContainText('Fast copy');
   await expect(modeChip(page)).toContainText('HLS');
 });
 
@@ -150,10 +151,64 @@ test('an extension-less MP4 played by the <video> element is found through the r
   });
   server.resetLog();
   await activateWith(session.worker, page);
-  await expect(modeChip(page).locator('.chip')).toHaveAttribute('data-mode', 'fast');
+  await expect(modeChip(page)).toContainText('Fast copy');
   await expect(modeChip(page)).toContainText('Fast copy');
   // The registry already said what it is: the page sent no HEAD or 1-byte probe. Detection awaits its probes
   // before the bar is ready, and the server logs a request as it arrives, so no wait is needed here.
   const probes = server.requests.filter((r) => r.method === 'HEAD' || r.range === 'bytes=0-0');
   expect(probes).toEqual([]);
 });
+
+test('Quiet, hover off and excluded sites stop discovery and forget URLs without revoking explicit access', async () => {
+  session = await launchWithExtension('e2e-power');
+  const { worker, context } = session;
+  await powerReady(worker);
+  const page = await context.newPage();
+  await page.goto(server.url + '/pages/mp4.html');
+  await waitForVideo(page);
+  const tab = await tabIdOf(worker, page.url());
+  const discovered = async () => (await registryOf(worker, tab, 0)).map(c => c.url);
+  const address = server.url + '/media/faststart.mp4';
+  await expect.poll(discovered).toContain(address);
+  for (const barView of [{ quiet: true }, { hover: false }, { skip: [new URL(server.url).hostname] }]) {
+    await expect.poll(() => mirrorTabIds(worker)).toContain(tab);
+    await worker.evaluate((barView) => chrome.storage.local.set({ barView }), barView);
+    await expect.poll(() => mirrorTabIds(worker)).not.toContain(tab);
+    await page.reload();
+    await waitForVideo(page);
+    // Wait past the worker's delayed playlist check too.
+    await page.waitForTimeout(400);
+    expect(await discovered()).toEqual([]);
+    expect(await mirrorTabIds(worker)).not.toContain(tab);
+    await powerReady(worker);
+    await worker.evaluate(() => chrome.storage.local.remove('barView'));
+    await page.reload();
+    await waitForVideo(page);
+    await expect.poll(discovered).toContain(address);
+  }
+});
+
+// Chrome 120 can serve a reloaded player from its own media cache, so the worker never sees the request (U08).
+// The toolbar button reads the player and the page's own request list, and must still save.
+for (const kind of ['mp4', 'hls']) {
+  test(`detection allowed again after a cached reload: the toolbar button still saves (${kind})`, async () => {
+    session = await launchWithExtension('e2e-power');
+    const { worker, context } = session;
+    await powerReady(worker);
+    const page = await context.newPage();
+    await page.goto(`${server.url}/pages/${kind}.html`);
+    await waitForVideo(page);
+    await worker.evaluate(() => chrome.storage.local.set({ barView: { quiet: true } }));
+    await page.reload();
+    await waitForVideo(page);
+    await worker.evaluate(() => chrome.storage.local.remove('barView'));
+    await page.reload();
+    await waitForVideo(page);
+    await activateWith(worker, page);
+    await expect(modeChip(page)).toContainText('Fast copy');
+    const [download] = await Promise.all([page.waitForEvent('download'), saveButton(page).click()]);
+    const file = await probeFile((await download.path())!);
+    expect(file.video).toBeTruthy();
+    expect(file.audio).toBeTruthy();
+  });
+}

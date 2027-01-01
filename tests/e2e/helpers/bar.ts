@@ -29,13 +29,13 @@ export function focusedInBar(page: Page): Promise<string> {
     const host = document.querySelector('momentsnip-bar');
     const el = host?.shadowRoot?.activeElement as HTMLElement | null | undefined;
     if (!el || document.activeElement !== host) return '';
-    return el.getAttribute('aria-label') || el.className || el.localName;
+    return el.getAttribute('aria-label') || el.title || el.className || el.localName;
   });
 }
 
 /** Page x of time `t` on the (unzoomed) bar field: x0 = 16 px canvas padding, linear over the window. */
 export async function fieldX(page: Page, t: number, window: [number, number]): Promise<{ x: number; y: number }> {
-  const box = await page.locator('momentsnip-bar canvas').boundingBox();
+  const box = await page.locator('momentsnip-bar .tl canvas').boundingBox();
   if (!box) throw new Error('bar canvas has no box');
   const pad = 16;
   const x = box.x + pad + ((t - window[0]) / (window[1] - window[0])) * (box.width - 2 * pad);

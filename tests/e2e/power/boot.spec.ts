@@ -34,10 +34,12 @@ test.afterEach(async () => {
 const BOOT = (): string => `${ext}content/boot.js`;
 /** Listeners the extension's isolated world added to `document` / `window` in this frame. */
 const extListeners = async (probe: FrameProbe) => (await probe.listeners(ext)).filter((l) => l.world !== 'main');
-/** What boot.js may add while idle: passive capture pointerover and contextmenu listeners on document, nothing on window. */
+/** What boot.js may add while idle: passive capture pointerover, pause and contextmenu listeners on document, nothing on window. */
 const BOOT_LISTENERS = () => [
-  { on: 'document', type: 'pointerover', useCapture: true, passive: true, url: BOOT(), world: ext.replace(/\/$/, '') },
+  // Right-click works immediately. Hover is registered only after local preferences allow it.
   { on: 'document', type: 'contextmenu', useCapture: true, passive: true, url: BOOT(), world: ext.replace(/\/$/, '') },
+  { on: 'document', type: 'pause', useCapture: true, passive: true, url: BOOT(), world: ext.replace(/\/$/, '') },
+  { on: 'document', type: 'pointerover', useCapture: true, passive: true, url: BOOT(), world: ext.replace(/\/$/, '') },
 ];
 
 /** Records, in the page's own world, every element added after `load` and when the pointer reaches a video. */
@@ -67,7 +69,7 @@ async function center(page: Page, selector: string): Promise<{ x: number; y: num
 
 const pillButton = (page: Page) => page.locator('momentsnip-pill button');
 
-test('boot.js is registered and runs in the page and in a cross-site frame, with its two document listeners each', async () => {
+test('boot.js is registered and runs in the page and in a cross-site frame, with its three document listeners each', async () => {
   // Top page on "localhost", player frame on "127.0.0.1": two sites, so the frame is out of process.
   const top = new URL(server.url);
   top.hostname = 'localhost';

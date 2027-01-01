@@ -37,6 +37,8 @@
         await new Promise((ok) => ms.addEventListener("sourceopen", ok, { once: true }));
         const sb = ms.addSourceBuffer(mime);
         await append(sb, await get("clip-init"));
+        const offset = Number(q.get("offset"));
+        if (offset > 0) sb.timestampOffset = offset;
         for (let i = 0; ; i++) {
           const seg = await get("clip-" + i);
           if (!seg) break;
@@ -47,6 +49,11 @@
         const long = Number(q.get("long"));
         if (long > 0) ms.duration = long;
         else ms.endOfStream();
+        if (offset > 0) {
+          const ready = new Promise((ok) => v.addEventListener("seeked", ok, { once: true }));
+          v.currentTime = offset + 20;
+          await ready;
+        }
         v.dataset.blobOnly = "ready";
       })().catch((e) => { document.getElementById("main").dataset.blobOnly = "error:" + e.message; });
       // ?w=<px>: the player's CSS width (layout tests); height follows 16:9.

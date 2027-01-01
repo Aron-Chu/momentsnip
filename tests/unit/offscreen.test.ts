@@ -10,7 +10,7 @@ const BASE = `chrome-extension://${EXT_ID}/`;
 const WORKER = { id: EXT_ID, url: BASE + 'sw.js' };
 const REQ = { url: 'https://cdn.test/a.mp4', kind: 'mp4', start: 1, end: 2 };
 
-let onWorkerMessage: (msg: unknown, sender: chrome.runtime.MessageSender) => void;
+let onWorkerMessage: (msg: unknown, sender: chrome.runtime.MessageSender, respond?: (reply: unknown) => void) => void;
 
 beforeEach(async () => {
   clipSection.mockClear();

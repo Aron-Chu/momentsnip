@@ -26,7 +26,7 @@ const SINKS = [
 export const DOC_ORIGINS = ['aomediacodec.github.io', 'www.w3.org', 'www.webmproject.org'];
 const DOC_ORIGIN_BUNDLES = ['content/engine.js'];
 
-/** The website's short addresses (SITE_LINKS in src/shared/site.ts), allowed only in the popup script that links to them. Never requested. */
+/** The website's short addresses (SITE_LINKS in src/shared/site.ts), allowed only in the popup script, where they are links. Never requested. */
 export const SITE_ORIGINS = ['momentsnip.com'];
 const SITE_ORIGIN_BUNDLES = ['popup/popup.js'];
 

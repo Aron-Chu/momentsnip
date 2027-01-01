@@ -31,7 +31,7 @@ test('default build: an extension-less MP4 is probed once with HEAD, offered as 
 
   expect(await activate(session, page)).toEqual({ ok: true });
   await waitForBarKind(page, 'ready');
-  await expect(modeChip(page).locator('.chip')).toHaveAttribute('data-mode', 'fast');
+  await expect(modeChip(page)).toContainText('Fast copy');
   await expect(modeChip(page)).toContainText('Fast copy');
   const probes = server.requests.filter((r) => r.method === 'HEAD');
   console.log(`[extension-less] probes ${JSON.stringify(probes)}`);

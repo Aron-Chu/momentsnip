@@ -156,7 +156,7 @@ test('Cancel during an extension-context save stops the transfer and downloads n
     await cancelButton(page).click();
 
     await waitForBarKind(page, 'notice');
-    await expect(message(page)).toHaveText('Save cancelled. Nothing was downloaded.');
+    await expect(message(page)).toHaveText('Save cancelled. No clip was saved.');
     // An interrupted save never gets the success treatment: no toast, no check.
     await expect(page.locator('momentsnip-bar .toast')).toBeHidden();
     await expect(page.locator('momentsnip-bar .toast[data-done]')).toHaveCount(0);

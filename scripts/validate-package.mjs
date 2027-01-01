@@ -13,8 +13,8 @@ const target = opt('target') ?? 'store';
 const dist = opt('dir') ?? join(root, 'dist', target);
 
 const ALLOWED = {
-  permissions: ['activeTab', 'scripting', 'storage', 'contextMenus', 'offscreen'],
-  optional_permissions: ['webRequest', 'downloads'],
+  permissions: ['activeTab', 'scripting', 'storage', 'contextMenus', 'offscreen', 'webRequest'],
+  optional_permissions: ['downloads'],
   optional_host_permissions: ['<all_urls>'],
 };
 const FORBIDDEN_KEYS = ['host_permissions', 'content_scripts', 'web_accessible_resources', 'externally_connectable', 'content_security_policy'];

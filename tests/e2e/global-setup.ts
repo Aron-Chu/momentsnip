@@ -1,4 +1,4 @@
-// Fixture media and both e2e builds must exist before any spec launches Chromium.
+// Fixture media and the e2e builds must exist before any spec launches Chromium.
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 

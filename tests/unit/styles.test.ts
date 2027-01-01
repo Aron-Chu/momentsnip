@@ -1,5 +1,5 @@
 // Colour rules for the bar, the pill, the picker hint and the popup (DESIGN §2):
-// one lime accent on the bar, the orange band in the popup, no violet, and the contrast the design promises.
+// one lime accent on the bar, legible settings in both themes, no violet, and the contrast the design promises.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -26,62 +26,84 @@ const over = (top: RGB, alpha: number, under: RGB): RGB => top.map((v, i) => Mat
 const tokens = (css: string, prefix: string): Record<string, string> =>
   Object.fromEntries([...css.matchAll(new RegExp(`--${prefix}-([\\w-]+):\\s*([^;]+);`, 'g'))].map((m) => [m[1]!, m[2]!.trim()]));
 
-const styles = read('src/ui/styles.ts');
-const sc = tokens(styles, 'sc');
+const styles = read('src/ui/styles.js');
+const forced = styles.indexOf('@media (forced-colors:active)');
+const sc = tokens(styles.slice(0, forced), 'sc');
 const popup = read('src/popup/popup.css');
 const lightAt = popup.indexOf('@media (prefers-color-scheme: light)');
 const ppDark = tokens(popup.slice(0, lightAt), 'pp');
-const ppLight = { ...ppDark, ...tokens(popup.slice(lightAt), 'pp') };
+const ppLight = { ...ppDark, ...tokens(popup.slice(lightAt, popup.indexOf('}', lightAt)), 'pp') };
 /** A token's colour, following var() references inside the same scheme. */
 const pp = (t: Record<string, string>, k: string): RGB => {
   const v = t[k]!;
   const ref = /^var\(--pp-([\w-]+)\)$/.exec(v);
   return ref ? pp(t, ref[1]!) : hex(v);
 };
-/** The value a top-level popup rule gives a property: `rule(".pp-title", "color")`. */
+/** The value a top-level popup rule gives a property: `rule("body", "width")`. */
 const rule = (sel: string, prop: string): string => {
   const body = new RegExp(`\\n${sel.replace(/[.[\]"()*+?^$|\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(popup)?.[1] ?? '';
   return new RegExp(`\\n\\s*${prop}: ([^;]+);`).exec(body)?.[1]!.trim() ?? '';
 };
 
-// The pill's and the hint's glass (rgb(36 28 33 / .92)).
-const GLASS: RGB = [36, 28, 33];
-// The bar's glass (styles.ts SMOKE). Worst case: its lightest stop over a white video frame.
-const smoke = /const SMOKE =\s*'([^']+)'/.exec(styles)![1]!;
-const stops = [...smoke.matchAll(/rgb\((\d+) (\d+) (\d+)\/(\.\d+)\)/g)].map((m) => ({ rgb: [+m[1]!, +m[2]!, +m[3]!] as RGB, a: +m[4]! }));
-const groundOverWhite = stops.map((s) => over(s.rgb, s.a, [255, 255, 255])).reduce((p, q) => (lum(p) >= lum(q) ? p : q));
+// Solid ink ground behind both the picker button and its hint.
+const INK: RGB = [36, 28, 33];
 const solid = hex(sc.solid!);
 
 describe('bar tokens', () => {
-  it('the pill and hint glass is warm ink, barely coloured, .92 opaque, without saturate()', () => {
-    const pill = read('src/ui/pill.ts');
-    expect(pill).toContain("'background:rgb(36 28 33/.92);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)");
-    expect(Math.max(...GLASS) - Math.min(...GLASS), 'barely coloured').toBeLessThanOrEqual(8);
-    for (const f of ['src/ui/styles.ts', 'src/ui/pill.ts', 'src/content/picker.ts']) expect(read(f), f).not.toMatch(/saturate\(/);
-    // The Clip pill's and the hint's #faf9f4 text on that glass over a white frame, and on its solid fallback.
-    expect(pill).toContain("'color:#faf9f4;");
-    expect(read('src/content/picker.ts')).toContain('`${GLASS};color:#faf9f4;`');
-    expect(ratio(hex('#faf9f4'), over(GLASS, 0.92, [255, 255, 255]))).toBeGreaterThanOrEqual(4.5);
-    expect(ratio(hex('#faf9f4'), GLASS)).toBeGreaterThanOrEqual(4.5);
-  });
-
-  it('the bar is warm ink glass: one flat stop, a blurred and fully grey backdrop, solid where glass would not help', () => {
-    expect(stops).toHaveLength(1);
-    for (const s of stops) {
-      expect(Math.max(...s.rgb) - Math.min(...s.rgb), 'barely coloured').toBeLessThanOrEqual(8);
-      expect(s.a, 'dense enough to carry text over any frame').toBeGreaterThanOrEqual(0.9);
+  it('keeps the edges of the notes, a stop, the preview bubble and the width track visible against dark pages and the ground', () => {
+    const edge = styles.match(/\.precision input::-webkit-slider-runnable-track\{background:(#\w+)/)?.[1];
+    expect(edge).toBeDefined();
+    for (const sel of ['.bar[data-kind=stop]{', ':is(.msgrow,.precision,.back){', '.peek{', '.dock .row .cancel{', '.bar[data-kind=notice]:has(.act.primary) .save{']) {
+      expect(styles.split('\n').find((l) => l.startsWith(sel)), sel).toContain('inset 0 0 0 1px ' + edge);
     }
-    expect(solid).toEqual(stops[0]!.rgb);
-    expect(smoke).toMatch(/backdrop-filter:blur\(20px\) grayscale\(1\)$/);
-    expect(styles).toContain('.bar.below{${SOLID}}');
-    expect(styles).toContain('@media (prefers-reduced-transparency:reduce){.bar{${SOLID}}}');
-    expect(styles).toContain('@supports not (backdrop-filter:blur(1px)){.bar{${SOLID}}}');
-    expect(styles).toMatch(/const SOLID = 'background:var\(--sc-solid\);-webkit-backdrop-filter:none;backdrop-filter:none'/);
+    for (const bg of [solid, hex('#212121'), hex('#0f0f0f')]) {
+      expect(ratio(hex(edge!), bg)).toBeGreaterThanOrEqual(3);
+    }
+    expect(ratio(hex(edge!), hex(sc.text!))).toBeGreaterThanOrEqual(3);
   });
 
-  it('text stays at 4.5:1 over the lightest stop on a white frame, and on the solid ground', () => {
+  it('the pill and hint use solid warm ink with no per-video filters or animation', () => {
+    const pill = read('src/ui/pill.ts');
+    expect(pill).toContain("'background:#241c21;border:1px solid #fff3'");
+    expect(pill).not.toMatch(/backdrop-filter:blur|animation:/);
+    expect(Math.max(...INK) - Math.min(...INK), 'barely coloured').toBeLessThanOrEqual(8);
+    for (const f of ['src/ui/pill.ts', 'src/content/picker.ts']) expect(read(f), f).not.toMatch(/saturate\(/);
+    // The Clip button and the hint share the same opaque surface.
+    expect(pill).toContain("'color:#faf9f4;");
+    expect(read('src/content/picker.ts')).toContain('`${GLASS_SOLID};color:#faf9f4;`');
+    expect(ratio(hex('#faf9f4'), INK)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('words always sit on solid warm ink; only the icon tiles are see-through, and their icons hold 3:1 over any video', () => {
+    expect(solid).toEqual(INK);
+    expect(Math.max(...solid) - Math.min(...solid), 'barely coloured').toBeLessThanOrEqual(8);
+    const rules = styles.split('\n');
+    // Everything that carries words has the solid ground: the line, the tools, the back, a stop, a name, Cancel.
+    for (const sel of [':is(.msgrow,.precision,.back){', '.bar[data-kind=stop]{', '.dock .row .ico:after{', '.dock .row .cancel{']) {
+      expect(rules.find((l) => l.startsWith(sel)), sel).toContain('background:var(--sc-solid)');
+    }
+    // The two times are the handles: ink on lime, and the bar's own ground while one is typed or a clip is saved.
+    const tag = rules.find((l) => l.startsWith('.ro bdi{'))!;
+    expect(tag).toContain('background:var(--sc-accent);color:var(--sc-on-accent)');
+    expect(tag, 'an ink edge keeps them apart from a bright video').toContain('box-shadow:0 0 0 2px var(--sc-solid)');
+    for (const sel of ['.ro span bdi:focus{', '.lock .ro bdi{']) {
+      expect(rules.find((l) => l.startsWith(sel)), sel).toContain('background:var(--sc-solid);color:var(--sc-text)');
+    }
+    const lit = /\.ro \.hot\{background:(#[0-9a-f]{6})/.exec(styles)![1]!;
+    expect(ratio(hex(lit), hex(sc['on-accent']!))).toBeGreaterThanOrEqual(4.5);
+    // The blur is asked for once, by the icon tiles, and is off where it is not wanted.
+    const blurred = rules.filter((l) => /backdrop-filter:blur/.test(l));
+    expect(blurred).toHaveLength(1);
+    expect(blurred[0]).toMatch(/^\.dock \.row \.ico\{/);
+    expect(styles).toMatch(/prefers-reduced-transparency:reduce\)\{\.bar\.dock\{--tile:var\(--sc-solid\)\}\}/);
+    expect(styles.slice(forced)).toContain('.dock .row .ico{background:Canvas;backdrop-filter:none}');
+    // The tint alone, with no help from the blur, over a white frame.
+    const [, r, g, b, a] = /--tile:rgb\((\d+) (\d+) (\d+)\/([\d.]+)\)/.exec(styles)!.map(Number);
+    expect(ratio(hex(sc.text!), over([r!, g!, b!], a!, [255, 255, 255]))).toBeGreaterThanOrEqual(3);
+  });
+
+  it('text stays at 4.5:1 on the ground', () => {
     for (const k of ['text', 'text-2', 'text-3', 'warn', 'danger', 'ok']) {
-      expect(ratio(hex(sc[k]!), groundOverWhite), k).toBeGreaterThanOrEqual(4.5);
       expect(ratio(hex(sc[k]!), solid), k).toBeGreaterThanOrEqual(4.5);
     }
   });
@@ -98,19 +120,20 @@ describe('bar tokens', () => {
   });
 
   it('handles and the focus ring are at least 3:1 on the ground', () => {
-    expect(ratio(hex(sc.accent!), groundOverWhite)).toBeGreaterThanOrEqual(3);
     expect(ratio(hex(sc.accent!), solid)).toBeGreaterThanOrEqual(3);
     expect(sc.focus).toBe('2px solid rgb(255 255 255/.9)');
-    expect(ratio(over([255, 255, 255], 0.9, groundOverWhite), groundOverWhite)).toBeGreaterThanOrEqual(3);
+    expect(ratio(over([255, 255, 255], 0.9, solid), solid)).toBeGreaterThanOrEqual(3);
   });
 
   it('Save keeps the shared outer focus ring, including in forced colours', () => {
     expect(styles).toMatch(/\.pri\{[^}]*background:var\(--sc-accent\);color:var\(--sc-on-accent\)/);
     expect(styles).not.toMatch(/\.pri\{[^}]*mask:/);
-    expect(styles).toContain('button:focus-visible{outline:var(--sc-focus);outline-offset:2px}');
+    expect(styles).toMatch(/(^|\n)button:focus-visible[^{}]*\{outline:var\(--sc-focus\);outline-offset:2px\}/);
     const fc = styles.slice(styles.indexOf('@media (forced-colors:active)'));
     expect(fc).toMatch(/\.pri,\.act\.primary\{[^}]*background:Highlight;color:HighlightText/);
-    expect(fc).toContain('.pri:focus-visible,.act.primary:focus-visible{outline-color:CanvasText;outline-offset:2px}');
+    // One token carries the ring for Save, the handles and every other control.
+    // Chrome gives a ring its own colour there; Save keeps its colours to itself, so its ring is named.
+    expect(fc).toContain('.pri:focus-visible{outline-color:CanvasText}');
   });
 
   it('the message row is tall enough for the saved notice and its perforation, so the bar keeps its height', () => {
@@ -122,16 +145,20 @@ describe('bar tokens', () => {
     expect(row).toBeGreaterThanOrEqual(perf + action);
   });
 
-  it('forced colours: every hard-coded handle colour is replaced by a system colour', () => {
+  it('forced colours: the back\'s switches are Chrome\'s own, and nothing repaints Save on hover', () => {
     const fc = styles.slice(styles.indexOf('@media (forced-colors:active)'));
-    // Each selector that paints a handle grip outside the block is painted again inside it, with a system colour.
-    const painted = [...styles.slice(0, styles.indexOf('@media (forced-colors:active)')).matchAll(/([^{}]*\.h i)\{background:#/g)];
-    expect(painted.length).toBeGreaterThan(0);
-    for (const m of painted) {
-      const sel = m[1]!.trim();
-      const inside = fc.split(`${sel}{background:`)[1] ?? '';
-      expect(inside, sel).toMatch(/^(GrayText|Highlight|CanvasText|ButtonText)\}/);
-    }
+    expect(fc).toContain('.back input{appearance:auto}.back input:after{content:none}');
+    expect(styles).not.toMatch(/\.pri:hover[^{}]*\{[^}]*color:/);
+    // The plain action's hover colour (light) must not reach a bright one, whose ground stays lime.
+    expect(styles).toMatch(/\.act:hover:not\(\.primary,/);
+  });
+
+  it('forced colours: the times keep the look of a handle, in system colours', () => {
+    const fc = styles.slice(styles.indexOf('@media (forced-colors:active)'));
+    const tag = /\n\.ro bdi:not\(:focus,\.lock \*\)\{([^}]*)\}/.exec(fc)?.[1] ?? '';
+    expect(tag).toContain('forced-color-adjust:none');
+    expect(tag).toMatch(/background:Highlight(!important)?;color:HighlightText/);
+    expect(tag).not.toMatch(/#[0-9a-f]{3}|var\(/);
   });
 });
 
@@ -139,10 +166,11 @@ describe('popup tokens', () => {
   it('carry no lime, and match the bar for text, status and focus (dark scheme)', () => {
     // Lime means Save and the selection, on the bar only.
     expect(popup.toLowerCase()).not.toContain(sc.accent!);
-    for (const k of ['text', 'text-2', 'text-3', 'ok']) expect(ppDark[k], k).toBe(sc[k]);
+    for (const k of ['text', 'text-2', 'ok']) expect(ppDark[k], k).toBe(sc[k]);
     expect(ppDark.bad).toBe(sc.danger);
-    const norm = (v: string) => v.replace(/^2px solid /, '').replace(/\s+/g, '').replace(/\/0\./, '/.');
-    expect(norm(ppDark.focus!)).toBe(norm(sc.focus!));
+    // White at nine tenths, written the short way on the page.
+    expect(sc.focus).toBe('2px solid rgb(255 255 255/.9)');
+    expect(ppDark.focus).toBe('#ffffff' + Math.round(0.9 * 255).toString(16));
   });
 
   it('text and controls keep their contrast in both schemes', () => {
@@ -151,7 +179,7 @@ describe('popup tokens', () => {
       ['light', ppLight],
     ] as const) {
       for (const bg of ['page', 'card']) {
-        for (const k of ['text', 'text-2', 'text-3', 'bad']) {
+        for (const k of ['text', 'text-2', 'bad']) {
           expect(ratio(hex(t[k]!), hex(t[bg]!)), `${name} ${k} on ${bg}`).toBeGreaterThanOrEqual(4.5);
         }
       }
@@ -161,62 +189,62 @@ describe('popup tokens', () => {
         expect(ratio(ring, hex(t[bg]!)), `${name} focus on ${bg}`).toBeGreaterThanOrEqual(3);
       }
       // The switch: off track, its white knob, the on track and its knob; the URL field's edge.
-      expect(ratio(pp(t, 'track'), hex(t.card!)), `${name} track`).toBeGreaterThanOrEqual(3);
-      expect(ratio(hex('#ffffff'), pp(t, 'track')), `${name} knob on track`).toBeGreaterThanOrEqual(3);
-      expect(ratio(pp(t, 'on'), hex(t.card!)), `${name} on track`).toBeGreaterThanOrEqual(3);
-      expect(ratio(pp(t, 'on-knob'), pp(t, 'on')), `${name} knob on the on track`).toBeGreaterThanOrEqual(3);
+      expect(ratio(pp(t, 'field-edge'), hex(t.card!)), `${name} track`).toBeGreaterThanOrEqual(3);
+      expect(ratio(hex('#ffffff'), pp(t, 'field-edge')), `${name} knob on track`).toBeGreaterThanOrEqual(3);
+      expect(ratio(pp(t, 'text'), hex(t.card!)), `${name} on track`).toBeGreaterThanOrEqual(3);
+      expect(ratio(pp(t, 'page'), pp(t, 'text')), `${name} knob on the on track`).toBeGreaterThanOrEqual(3);
       expect(ratio(hex(t['field-edge']!), hex(t.card!)), `${name} field edge`).toBeGreaterThanOrEqual(3);
     }
     expect(popup).toMatch(/\.pp-input \{[^}]*border: 1px solid var\(--pp-field-edge\)/);
     // In light the on track and the focus ring are ink.
-    expect(pp(ppLight, 'on')).toEqual(pp(ppLight, 'ink'));
-    expect(pp(ppLight, 'focus')).toEqual(pp(ppLight, 'ink'));
+    expect(popup).toContain('.pp-switch[aria-checked=true] {background:var(--pp-text)}');
+    expect(pp(ppLight, 'focus')).toEqual(pp(ppLight, 'text'));
   });
 
-  it('the band: the name and toolbar instructions read on orange in both schemes', () => {
-    // No light override: the band and its ink do not flip.
-    expect(ppLight.band).toBe(ppDark.band);
-    expect(ppLight.ink).toBe(ppDark.ink);
-    const band = pp(ppDark, 'band');
-    const ink = pp(ppDark, 'ink');
-    expect(band).toEqual(hex('#ff895e'));
-    expect(rule('.pp-head', 'background')).toBe('var(--pp-band)');
-    expect(rule('.pp-title', 'color')).toBe('var(--pp-ink)');
-    expect(rule('.pp-status', 'color')).toBe('var(--pp-ink)');
-    expect(ratio(ink, band), 'ink on the band').toBeGreaterThanOrEqual(4.5);
+  it('the header, instructions, excluded sites and desktop status remain legible', () => {
+    expect(popup).toMatch(/header \{[^}]*background:#ff895e;color:#241c21/);
+    expect(ratio(INK, hex('#ff895e'))).toBeGreaterThanOrEqual(4.5);
+    expect(popup).toContain('#except::placeholder {color:var(--pp-text-2)}');
+    expect(popup).toMatch(/\np \{[^}]*color:var\(--pp-text-2\)/);
+    for (const theme of [ppDark, ppLight]) {
+      for (const token of ['text', 'text-2', 'ok', 'bad']) {
+        expect(ratio(pp(theme, token), pp(theme, 'card')), token).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 
   it('keeps the settings switch reachable on a narrow page and both settings actions at least 44px tall', () => {
-    expect(rule('body', 'width')).toBe('min(100%, 512px)');
-    expect(rule('.pp-quiet button', 'min-height')).toBe('44px');
-    expect(rule('.pp-switch::before', 'inset')).toBe('-7px -6px');
+    expect(rule('body', 'width')).toBe('min(100%, 992px)');
+    expect(popup).toMatch(/\n\.row \{min-height:44px/);
+    expect(rule('.pp-switch::before', 'inset')).toBe('-9px -3px');
   });
 });
 
 describe('the mark', () => {
-  it('is the toolbar icon orange in the bar and on the Clip pill, 3:1 or more on their glass over a white frame', () => {
+  it('is the toolbar icon orange on the Clip pill, 3:1 or more on its ground', () => {
     expect(read('static/icons/icon.svg')).toContain('fill="#FF895E"');
-    expect(styles).toMatch(/\.brand\{[^}]*color:#ff895e\}/);
     // On the pill the mark is torn off from the word along a dotted perforation.
     expect(read('src/ui/pill.ts')).toContain('.mk{display:block;color:#ff895e;padding-right:6px;border-right:2px dotted #fff6}');
     const orange = hex('#ff895e');
-    expect(ratio(orange, groundOverWhite)).toBeGreaterThanOrEqual(3);
-    expect(ratio(orange, solid)).toBeGreaterThanOrEqual(3);
-    expect(ratio(orange, over(GLASS, 0.92, [255, 255, 255]))).toBeGreaterThanOrEqual(3);
-    // Lime stays the selection and Save colour; orange is only the mark.
+    expect(ratio(orange, INK)).toBeGreaterThanOrEqual(3);
+    // Lime stays the selection and Save colour; the mascot is the only orange on the bar.
     expect(sc.accent).toBe('#e8ff5a');
-    expect(styles.match(/#ff895e/g)).toHaveLength(1);
+    const painted = styles.split('\n').filter((l) => l.includes('#ff895e'));
+    expect(painted).toHaveLength(1);
+    expect(painted[0]).toMatch(/^\.pet\{/);
+    expect(styles.slice(forced)).toContain('.pet{fill:CanvasText}');
   });
 });
 
 describe('no violet', () => {
   const FILES = [
-    'src/ui/styles.ts',
+    'src/ui/styles.js',
     'src/ui/pill.ts',
     'src/ui/icons.ts',
     'src/ui/timeline.ts',
     'src/content/picker.ts',
     'src/popup/popup.css',
+    'src/popup/bar.css',
     'src/popup/popup.html',
     'static/icons/icon.svg',
   ];

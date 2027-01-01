@@ -1,407 +1,167 @@
-/* Options shares the orange ticket edge and ink of the clip bar. */
+/* Keep the mark orange and use the card palette for settings text. */
 :root {
-  color-scheme: dark;
-  --pp-page: #241c21;
-  --pp-card: #2f262b;
-  --pp-well: #3a3035;
-  --pp-line: rgba(250, 249, 244, 0.08);
-  --pp-line-strong: rgba(250, 249, 244, 0.16);
+  color-scheme:dark light;
+  --pp-page:#241c21;
+  --pp-card:#2f262b;
+  --pp-line:#faf9f429;
   /* The URL field's edge: 3:1 or more on the card, so its extent shows. */
-  --pp-field-edge: #8c7c76;
-  --pp-text: #faf9f4;
-  --pp-text-2: #d6c8bf;
-  --pp-text-3: #b9aaa1;
-  --pp-ok: #4ade80;
-  --pp-bad: #fb8c8c;
-  --pp-accent: #faf9f4;
-  --pp-on-accent: #241c21;
-  /* Switch: off track, on track and its knob. */
-  --pp-track: #8c7c76;
-  --pp-on: var(--pp-accent);
-  --pp-on-knob: var(--pp-on-accent);
-  --pp-focus: rgb(255 255 255 / 0.9);
-  /* The band (the toolbar icon's orange) and the ink on it, in both schemes: ink on orange is 7.12:1. */
-  --pp-band: #ff895e;
-  --pp-ink: #241c21;
-  --pp-fast: 100ms;
-  --pp-ui: 140ms;
-  --pp-ease-out: cubic-bezier(0.2, 0, 0, 1);
-  --pp-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --pp-field-edge:#8c7c76;
+  --pp-text:#faf9f4;
+  --pp-text-2:#d6c8bf;
+  --pp-ok:#4ade80;
+  --pp-bad:#fb8c8c;
+  --pp-focus:#ffffffe6;
 }
 
-/* Light: paper under the band, ink text, and the switch's on track and the focus ring in ink. */
+/* Light: paper, ink text, and the switch's on track and focus ring in ink. */
 @media (prefers-color-scheme: light) {
   :root {
-    color-scheme: light;
-    --pp-page: #faf9f4;
-    --pp-card: #fff;
-    --pp-well: #faf9f4;
-    --pp-line: rgba(36, 28, 33, 0.1);
-    --pp-line-strong: rgba(36, 28, 33, 0.22);
-    --pp-field-edge: #857570;
-    --pp-text: #241c21;
-    --pp-text-2: #663d33;
-    --pp-text-3: #6e5a52;
-    --pp-ok: #15803d;
-    --pp-bad: #b91c1c;
-    --pp-accent: #241c21;
-    --pp-on-accent: #faf9f4;
-    --pp-track: #857570;
-    --pp-focus: #241c21;
+    --pp-page:#faf9f4;
+    --pp-card:#fff;
+    --pp-line:#241c2138;
+    --pp-field-edge:#857570;
+    --pp-text:#241c21;
+    --pp-text-2:#663d33;
+    --pp-ok:#15803d;
+    --pp-bad:#b91c1c;
+    --pp-focus:#241c21;
   }
 }
 
-* {
-  box-sizing: border-box;
-}
-
-html {
-  margin: 0;
-  background: var(--pp-page);
-}
-
+* {box-sizing:border-box}
+/* A display rule must not undo the attribute. */
+[hidden] {display:none!important}
 body {
-  width: min(100%, 512px);
-  margin: clamp(12px, 10vh, 96px) auto;
-  padding: 0 12px;
-  color: var(--pp-text);
-  font: 15px/1.5 system-ui, sans-serif;
-  -webkit-font-smoothing: antialiased;
+  width: min(100%, 992px);
+  margin: 0 auto;
+  padding: clamp(16px,4vw,48px);
+  background: var(--pp-page);
+  color:var(--pp-text);
+  font: .94rem/1.5 system-ui,sans-serif;
+  overflow-wrap:anywhere;
 }
-
-p,
-h1,
-h2 {
-  margin: 0;
+header,.tip,.row,footer,.pp-go {display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+/* The ticket: a bite out of each end, and a perforation before the stub. */
+header {
+  margin-bottom:20px;background:#ff895e;color:#241c21;padding:10px 20px;border-radius:14px;
+  mask:radial-gradient(circle at 9px,#0000 8.5px,#000 9px) -9px;
 }
-
-.pp {
-  display: grid;
-  gap: 8px;
-  padding: 0 0 20px;
-  border-radius: 16px;
-  background: var(--pp-card);
-  outline: 1px solid var(--pp-line);
-  overflow: clip;
-  overflow-wrap: anywhere;
+header a {flex:none;--pp-focus:currentColor;border-inline-start:2px dotted;padding-inline-start:16px}
+h1 {
+  flex:1 6em;overflow-wrap:normal;
+  margin:0;
+  font-size:clamp(1.1rem,3vw,2rem);
+  line-height:1.2;
 }
-
-.pp-card,
-.pp-quiet,
-.pp-foot {
-  margin: 0 24px;
+/* What to read, with its links beside it. */
+:is(.tip,main>footer)>:first-child {flex:1 20em}
+/* A row for each topic, torn off along the dots: what it is, then what changes it. */
+main>section,main>footer {border-top:2px dotted var(--pp-line);padding:14px 0 20px}
+main>section {display:grid;grid:auto/1fr 1.7fr;gap:5%}
+/* The name of a row stands level with its first control. */
+h2 {font-size:1.2em;margin:8px 0 4px}
+p {margin:0 0 10px;color:var(--pp-text-2);font-size:.93em}
+.row {min-height:44px;margin-top:8px;flex-wrap:nowrap}
+.row:first-child {margin:0}
+select,input,label,button,a,summary {cursor:pointer;font:inherit;color:inherit}
+label,button,a,summary {font-weight:500}
+label {margin-inline-end:auto}
+a {padding:6px 0;text-underline-offset:4px}
+button.row:hover {text-decoration:underline}
+:focus-visible {outline:2px solid var(--pp-focus);outline-offset:3px}
+button {padding:0;border:0;background:none}
+select,#except,kbd,li,.pp-act {border-radius:8px;border:1px solid var(--pp-field-edge);background:var(--pp-card);padding:7px 10px}
+select {width:9.4em}
+:is(select,.pp-act):enabled:hover {border-color:var(--pp-text)}
+/* One chevron, on a dropdown and on "What Chrome asks for". It turns while either is open. */
+summary {display:flex;align-items:center;gap:10px;width:fit-content;min-height:32px}
+summary::after {content:"";width:7px;height:7px;border:solid;border-width:0 1.5px 1.5px 0;rotate:45deg;translate:0 -2px}
+[open]>summary::after {rotate:225deg;translate:0 2px}
+/* The open list of a dropdown. Before Chrome 135 it is Chrome's own. */
+@supports(appearance:base-select) {
+  select,::picker(select) {appearance:base-select}
+  select {align-items:center}
+  select::picker-icon {content:"";width:7px;height:7px;border:solid;border-width:0 1.5px 1.5px 0;rotate:45deg;translate:0 -2px}
+  select:open::picker-icon {rotate:225deg;translate:0 2px}
+  ::picker(select) {margin:4px 0;padding:4px;border:1px solid var(--pp-field-edge);border-radius:12px;background:var(--pp-card);color:var(--pp-text);box-shadow:0 8px 24px #0004}
+  option {min-height:36px;padding:0 10px;border-radius:8px}
+  option:is(:hover,:focus-visible) {background:color-mix(in srgb,var(--pp-text) 10%,var(--pp-card))}
+  option:focus-visible {outline-offset:-2px}
+  option:checked {font-weight:600}
+  option::checkmark {order:1;margin-inline-start:auto}
 }
-
-.pp-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 24px 24px 8px;
-  margin-bottom: -8px;
-  background: var(--pp-band);
-}
-
-.pp-mark {
-  flex: none;
-  color: var(--pp-text);
-}
-
-.pp-title {
-  color: var(--pp-ink);
-  font-size: 21px;
-  font-weight: 800;
-  line-height: 1.25;
-}
-
-.pp-top,
-.pp-group,
-.pp-form {
-  display: grid;
-  gap: 8px;
-}
-
-.pp-top {
-  /* The tear: half-holes of the page colour along the band's bottom edge. */
-  padding: 0 24px 24px;
-  background: radial-gradient(circle at 8px 100%, var(--pp-card) 3px, #0000 3.5px) 0 100% / 16px 8px repeat-x, var(--pp-band);
-}
-
-.pp-card {
-  display: grid;
-  gap: 12px;
-  padding-block: 10px;
-}
-
-.pp-row {
-  min-height: 32px;
-  font-size: 16px;
-}
-
-.pp-group {
-  gap: 4px;
-}
-
-.pp-status {
-  color: var(--pp-ink);
-}
-
-.pp-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.pp-label {
-  font-weight: 600;
-}
-
-.pp-hint,
-.pp-quiet,
-.pp-foot {
-  color: var(--pp-text-3);
-  font-size: 14px;
-}
-
-.pp-msg {
-  font-size: 14px;
-}
-
-.pp-msg:empty {
-  display: none;
-}
-
-.pp-msg[data-tone="ok"] {
-  color: var(--pp-ok);
-}
-
-.pp-msg[data-tone="bad"] {
-  color: var(--pp-bad);
-}
-
-/* switch: 34x20 track, 14 px knob (StreamPulse toggle). Its label turns it too. */
-label[for="all"] {
-  cursor: pointer;
-}
-
+#except {flex:1;min-width:0;cursor:text}
+#except::placeholder {color:var(--pp-text-2)}
+#except[aria-invalid=true] {border-color:var(--pp-bad)}
+ul {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;padding:0}
+li {display:flex;padding:0 0 0 10px;line-height:28px}
+li button {width:28px}
 .pp-switch {
-  position: relative;
-  flex: none;
-  width: 34px;
-  height: 20px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: var(--pp-track);
-  cursor: pointer;
-  transition: background-color var(--pp-ui) var(--pp-ease-standard);
+  appearance:none;flex:none;position:relative;display:flex;margin:0;
+  background:var(--pp-field-edge);padding:4px;border-radius:20px;width:44px;height:26px;
 }
-
-/* The hit area: 44 x 32 around the track, 44 x 44 on touch (the row grows to match). */
+input:checked,
+.pp-switch[aria-checked=true] {background:var(--pp-text)}
+.pp-switch::after {content:"";background:#fff;width:18px;height:18px;border-radius:20px}
+input:checked::after,.pp-switch[aria-checked=true]::after {margin-inline-start:18px;background:var(--pp-page)}
+@media(prefers-reduced-motion:no-preference) {
+  .pp-switch::after {transition:margin .24s cubic-bezier(.2,1.4,.4,1)}
+  summary::after {transition:rotate .14s}
+  select::picker-icon {transition:rotate .14s}
+}
 .pp-switch::before {
-  content: "";
-  position: absolute;
-  inset: -7px -6px;
+  content:"";position:absolute;
+  inset: -9px -3px;
 }
-
-@media (pointer: coarse) {
-  .pp-row {
-    min-height: 44px;
-  }
-
-  .pp-switch::before {
-    inset: -13px -6px;
-  }
+:disabled {opacity:.6;cursor:default}
+button.row {width:100%;text-align:start}
+button.row::after {content:"\2197"/"";margin-inline-start:auto}
+kbd {font:inherit;padding:2px 6px}
+[data-tone=bad] {color:var(--pp-bad)}
+[data-tone=ok] {color:var(--pp-ok)}
+p:empty,footer p {margin:0}
+footer p,kbd,li,summary,[role=status] {font-size:.9em}
+.pp-go {gap:0 20px;font-size:.93em}
+@media(max-width:760px) {
+  main>section {display:block}
 }
-
-.pp-knob {
-  position: absolute;
-  top: 2px;
-  inset-inline-start: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #fff;
-  transition: translate var(--pp-ui) var(--pp-ease-out), background-color var(--pp-ui) var(--pp-ease-standard);
+@media(max-width:360px) {header a {border:0;padding:0}}
+@media(pointer:coarse) {
+  select,#except,li button,.pp-act,a,summary,option {min-width:44px;min-height:44px}
+  li {line-height:44px}
 }
-
-.pp-switch[aria-checked="true"] {
-  background: var(--pp-on);
-}
-
-.pp-switch[aria-checked="true"] .pp-knob {
-  translate: 14px 0;
-  background: var(--pp-on-knob);
-}
-
-[dir="rtl"] .pp-switch[aria-checked="true"] .pp-knob {
-  translate: -14px 0;
-}
-
-.pp-quiet {
-  padding: 6px 0;
-  border-block: 1px solid var(--pp-line-strong);
-}
-
-.pp-access summary {
-  min-height: 32px;
-  cursor: pointer;
-  color: var(--pp-text);
-  font-size: 14px;
-  line-height: 32px;
-}
-
-.pp-quiet button {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0;
-  min-height: 44px;
-  border: 0;
-  background: transparent;
-  color: var(--pp-text);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.pp-quiet button:hover,
-.pp-access summary:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-#downloads::after {
-  content: "↗";
-  font-size: 18px;
-}
-#files-hint {
-  margin: 0 0 4px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--pp-line);
-}
-
-#shortcut kbd {
-  padding: 3px 6px;
-  margin-inline-start: auto;
-  background: var(--pp-card);
-  border: 1px solid var(--pp-line-strong);
-  border-bottom-width: 2px;
-  border-radius: 5px;
-  font: 600 12px system-ui;
-  overflow-wrap: anywhere;
-}
-
-.pp-foot {
-  display: grid;
-  gap: 2px;
-  padding: 4px 0 2px;
-}
-
-/* Help, Privacy, Report a problem: quiet links in the footer's grey; 4 px above and below makes each target 24 px tall. */
-.pp-go {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 12px;
-}
-
-.pp-go a {
-  padding: 4px 0;
-  color: inherit;
-  text-underline-offset: 2px;
-}
-
-.pp-go a:hover {
-  color: var(--pp-text);
-}
-
-:focus {
-  outline: none;
-}
-
-:focus-visible {
-  outline: 2px solid var(--pp-focus);
-  outline-offset: 2px;
-}
-
-/* Reduced motion: nothing travels or scales; colour and border fades stay (they are not motion). */
-@media (prefers-reduced-motion: reduce) {
-  .pp-knob {
-    transition: none;
-  }
-}
-
-@media (forced-colors: active) {
-  .pp-card {
-    border-color: CanvasText;
-  }
-
-  .pp-switch {
-    border-color: ButtonText;
-    background: Canvas;
-  }
-
-  .pp-knob {
-    top: 2px;
-    background: ButtonText;
-  }
-
-  .pp-switch[aria-checked="true"] {
-    background: Highlight;
-  }
-
-  .pp-switch[aria-checked="true"] .pp-knob {
-    background: HighlightText;
-  }
-
-  :focus-visible {
-    outline-color: Highlight;
-  }
+@media(forced-colors:active) {
+  .pp-switch {forced-color-adjust:none;--pp-text:Highlight;--pp-page:HighlightText;--pp-focus:Highlight}
+  option:is(:hover,:focus-visible) {forced-color-adjust:none;background:Highlight;color:HighlightText}
 }
 
 /* handoff */
-/* The editor hand-off group: only builds with the hand-off keep this block (dropHandoff in scripts/build-config.mjs). */
-/* The Tiltup form and Remove are shown and hidden with the attribute; a display rule must not undo it. */
-[hidden] {
-  display: none !important;
-}
-
-h2 {
-  font: inherit;
-}
-
-.pp-group + .pp-group {
-  padding-top: 12px;
-  border-top: 1px solid var(--pp-line);
-}
-
+/* The editor hand-off row: only builds with the hand-off keep this block (dropHandoff in scripts/build-config.mjs). */
 /* Set up Tiltup / Edit / Done and Remove: quiet bordered buttons, so they read as controls, not text. */
 .pp-links {
   display: flex;
-  flex: none;
   gap: 6px;
+  min-height: 44px;
+  align-items: center;
 }
 
 .pp-link {
   min-width: 24px;
   height: 28px;
   padding: 0 10px;
-  border: 1px solid var(--pp-line-strong);
+  border: 1px solid var(--pp-line);
   border-radius: 8px;
   background: transparent;
   color: var(--pp-text);
   font: inherit;
-  font-size: 14px;
+  font-size:.875rem;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--pp-ui) var(--pp-ease-standard);
 }
 
 .pp-link:hover {
-  background: var(--pp-well);
+  background: var(--pp-page);
 }
 
 @media (pointer: coarse) {
@@ -418,18 +178,17 @@ h2 {
   padding: 0 10px;
   border: 1px solid var(--pp-field-edge);
   border-radius: 9px;
-  background: var(--pp-well);
+  background: var(--pp-page);
   color: var(--pp-text);
   font: inherit;
-  transition: border-color var(--pp-ui) var(--pp-ease-standard);
 }
 
 .pp-input::placeholder {
-  color: var(--pp-text-3);
+  color: var(--pp-text-2);
 }
 
 .pp-input:hover {
-  border-color: var(--pp-text-3);
+  border-color: var(--pp-text-2);
 }
 
 .pp-input[aria-invalid="true"] {

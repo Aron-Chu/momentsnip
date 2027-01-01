@@ -55,6 +55,13 @@ describe('draw gesture', () => {
     expect(r).toEqual({ kind: 'commit', range: { start: 50.3, end: 65.7 }, edge: 'end' });
   });
 
+  it('a quick release ends where the pointer let go, even when the last move never arrived', () => {
+    const c = ctx();
+    const g = press(R(10, 40), 500, 'field', 'mouse', 0, c);
+    move(g, 640, 10, c);
+    expect(release(g, 657, false, c)).toEqual({ kind: 'commit', range: { start: 50, end: 65.7 }, edge: 'end' });
+  });
+
   it('dragging left moves the start edge', () => {
     const c = ctx();
     const g = press(R(10, 40), 500, 'field', 'mouse', 0, c);

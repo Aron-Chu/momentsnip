@@ -1,4 +1,5 @@
 import type { ClipRange, RangeEdge, TimeSpan } from './contracts';
+import { clamp } from './contracts';
 import { t } from './i18n';
 
 /** Round to 0.001 s so float dust (0.1 + 0.2) never reaches the UI or ARIA. */
@@ -65,7 +66,7 @@ export interface RangeLimits {
 const finiteOr = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
 
 /** round3, kept inside the window: its edges need not fall on a whole millisecond. */
-const roundIn = (v: number, ws: number, we: number): number => Math.min(Math.max(round3(v), ws), we);
+const roundIn = (v: number, ws: number, we: number): number => clamp(round3(v), ws, we);
 
 /** Removes float dust before a ceil or floor: 11000.000000000002 is 11000. */
 const round6 = (v: number): number => Math.round(v * 1e6) / 1e6;
@@ -93,8 +94,8 @@ export function normalizeRange(
 ): ClipRange {
   const [ws, we] = cleanWindow(windowStart, windowEnd);
   const span = we - ws;
-  const min = Math.min(Math.max(0, finiteOr(limits.min, 0)), span);
-  const max = Math.max(min, Math.min(Number.isNaN(limits.max) ? span : limits.max, span));
+  const min = clamp(finiteOr(limits.min, 0), 0, span);
+  const max = clamp(Number.isNaN(limits.max) ? span : limits.max, min, span);
 
   let s = Number.isNaN(range.start) ? ws : range.start;
   let e = Number.isNaN(range.end) ? we : range.end;
@@ -109,11 +110,11 @@ export function normalizeRange(
     s += shift;
     e += shift;
   }
-  s = Math.min(Math.max(s, ws), we);
-  e = Math.min(Math.max(e, ws), we);
+  s = clamp(s, ws, we);
+  e = clamp(e, ws, we);
 
   const len = e - s;
-  const target = len < min ? min : len > max ? max : len;
+  const target = clamp(len, min, max);
   if (target !== len) {
     if (moved === 'start') s = e - target;
     else if (moved === 'end') e = s + target;
@@ -146,9 +147,9 @@ export function normalizeRange(
 /** The opening selection: `length` seconds centred on the playhead, clamped to the window. */
 export function defaultRange(currentTime: number, windowStart: number, windowEnd: number, length: number): ClipRange {
   const [ws, we] = cleanWindow(windowStart, windowEnd);
-  const len = Math.min(Math.max(0, finiteOr(length, 0)), we - ws);
-  const ct = Number.isNaN(currentTime) ? ws : Math.min(Math.max(currentTime, ws), we);
-  const start = Math.min(Math.max(ct - len / 2, ws), we - len);
+  const len = clamp(finiteOr(length, 0), 0, we - ws);
+  const ct = Number.isNaN(currentTime) ? ws : clamp(currentTime, ws, we);
+  const start = clamp(ct - len / 2, ws, Math.max(ws, we - len));
   return { start: roundIn(start, ws, we), end: roundIn(start + len, ws, we) };
 }
 

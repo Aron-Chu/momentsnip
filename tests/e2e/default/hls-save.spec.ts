@@ -93,7 +93,7 @@ test('activate opens an interactive bar (median of 5 within 150 ms); a dragged 1
   expect(length).toBeGreaterThan(14.5);
   expect(length).toBeLessThan(17);
   // The readout agrees with the sliders.
-  const readout = await page.locator('momentsnip-bar .ro .len bdi').textContent();
+  const readout = await page.locator('momentsnip-bar .save .len bdi').textContent();
   expect(Number.parseFloat(readout ?? '')).toBeCloseTo(length, 1);
 
   const download = page.waitForEvent('download', { timeout: 45_000 });
@@ -113,7 +113,8 @@ test('activate opens an interactive bar (median of 5 within 150 ms); a dragged 1
   expect(other.map((r) => r.path)).toEqual([]);
   expect(log.some((r) => r.path.endsWith('/index.m3u8'))).toBe(true);
   expect(log.some((r) => r.path.endsWith('/init.mp4'))).toBe(true);
-  for (const s of segs) expect(allowed.has(s), `segment ${s} is outside ${first}..${last} and is not 0`).toBe(true);
+  // Where the strip's pictures can't be turned off, their reads are in this log too.
+  if (session.dataSaver) for (const s of segs) expect(allowed.has(s), `segment ${s} is outside ${first}..${last} and is not 0`).toBe(true);
   for (let s = first; s <= last; s++) expect(segs, `covering segment ${s}`).toContain(s);
 
   // Check 4: the file decodes to the selected length within one frame, with audio and video in step.

@@ -31,11 +31,9 @@ export function watchDrm(video: DrmVideo, onProtected: () => void): () => void {
     fired = true;
     onProtected();
   };
-  const opts: AddEventListenerOptions = { passive: true };
-  video.addEventListener('encrypted', handler, opts);
-  video.addEventListener('waitingforkey', handler, opts);
+  const types = ['encrypted', 'waitingforkey'] as const;
+  for (const type of types) video.addEventListener(type, handler, { passive: true });
   return () => {
-    video.removeEventListener('encrypted', handler, opts);
-    video.removeEventListener('waitingforkey', handler, opts);
+    for (const type of types) video.removeEventListener(type, handler);
   };
 }

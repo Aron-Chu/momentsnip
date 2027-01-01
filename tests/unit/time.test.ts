@@ -83,10 +83,10 @@ describe('normalizeRange', () => {
     expect(normalizeRange({ start: 119.8, end: 120 }, 0, 120, fast, 'end')).toEqual({ start: 119, end: 120 });
   });
   it('enforces the maximum by moving the named edge', () => {
-    const rec = { min: LIMITS.minClip, max: LIMITS.maxRecordClip };
-    expect(normalizeRange({ start: 0, end: 1000 }, 0, 3600, rec, 'end')).toEqual({ start: 0, end: 300 });
-    expect(normalizeRange({ start: 0, end: 1000 }, 0, 3600, rec, 'start')).toEqual({ start: 700, end: 1000 });
-    expect(normalizeRange({ start: 0, end: 1000 }, 0, 3600, rec, 'both')).toEqual({ start: 350, end: 650 });
+    const five = { min: LIMITS.minClip, max: 300 };
+    expect(normalizeRange({ start: 0, end: 1000 }, 0, 3600, five, 'end')).toEqual({ start: 0, end: 300 });
+    expect(normalizeRange({ start: 0, end: 1000 }, 0, 3600, five, 'start')).toEqual({ start: 700, end: 1000 });
+    expect(normalizeRange({ start: 0, end: 1000 }, 0, 3600, five, 'both')).toEqual({ start: 350, end: 650 });
   });
   it('gives the whole window when it is shorter than the minimum', () => {
     expect(normalizeRange({ start: 0, end: 0.1 }, 0, 0.6, fast, 'end')).toEqual({ start: 0, end: 0.6 });

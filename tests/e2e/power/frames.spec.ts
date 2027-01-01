@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import { startFixtureServer, type FixtureServer } from '../../fixtures/server.mjs';
 import { decodeFile, probeFile } from '../helpers/media';
-import { activate, launchWithExtension, type ExtensionSession } from '../helpers/extension';
+import { activate, launchWithExtension, waitForBarKind, type ExtensionSession } from '../helpers/extension';
 
 let server: FixtureServer;
 let embed: FixtureServer;
@@ -43,9 +43,10 @@ test('activating the tab opens the bar inside the cross-site frame, and Save wri
   expect(await activate(session, page)).toEqual({ ok: true });
   const ready = frame.locator('momentsnip-bar section.bar[data-kind="ready"]');
   await expect(ready).toBeVisible();
+  await waitForBarKind(child!, 'ready');
   // The bar is in the frame with the video, not on the top page (which has no video).
   await expect(page.locator('momentsnip-bar')).toHaveCount(0);
-  await expect(frame.locator('momentsnip-bar .ro .len bdi')).toHaveText(/30/);
+  await expect(frame.locator('momentsnip-bar .save .len bdi')).toHaveText(/30/);
 
   const download = page.waitForEvent('download', { timeout: 45_000 });
   await frame.locator('momentsnip-bar button.save').click();

@@ -2,12 +2,13 @@
  * In-page download of a finished clip: an <a download> on a blob: URL created in
  * this document. No chrome.* here, so the demo page uses the same code.
  *
+ * The link is never put in the page. A click on one that is there runs through the
+ * page's own listeners, which could rename the file, point it at another or stop it.
+ *
  * A frame sandboxed without `allow-downloads` silently ignores the click. The
  * flags can be read up to the first parent on another origin: when they show the
- * restriction, the save fails instead of claiming a file. Above that, nothing
- * tells, and the clip is then not saved while nothing throws. (Such players are
- * rare.) A page click listener that cancels the click is detectable too: the
- * save then fails the same way.
+ * restriction, the save fails instead of claiming a file. Above that, nothing here
+ * tells: src/content/deps.ts asks Chrome, where it may.
  */
 import { ClipError } from '../shared/contracts';
 import { t } from '../shared/i18n';
@@ -28,30 +29,17 @@ function downloadsSandboxed(doc: Document): boolean {
   return false;
 }
 
-export function saveBlob(blob: Blob, filename: string, doc: Document = document): Promise<void> {
+export function saveBlob(blob: Blob, filename: string, doc: Document = document): Promise<string> {
   if (downloadsSandboxed(doc)) return Promise.reject(new ClipError('unknown', t('noticeSaveBlocked')));
   const url = URL.createObjectURL(blob);
   const a = doc.createElement('a');
   a.href = url;
   a.download = filename;
-  a.rel = 'noopener';
-  a.style.display = 'none';
-  (doc.body ?? doc.documentElement).appendChild(a);
-  let started: boolean;
-  try {
-    // The click goes through the page's DOM, so the page's own listeners can cancel it.
-    started = a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-  } finally {
-    a.remove();
-  }
-  if (!started) {
-    URL.revokeObjectURL(url);
-    return Promise.reject(new ClipError('unknown', t('noticeSaveBlocked')));
-  }
+  a.click();
   // The download reads the blob asynchronously after the click and there is no
   // event for "the browser has the bytes". Revoking at once can cancel it, so
   // the URL lives for one fixed delay tied to this click; the timer clears
   // itself and holds only the blob, which is freed when it fires.
   setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
-  return Promise.resolve();
+  return Promise.resolve(url);
 }

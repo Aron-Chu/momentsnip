@@ -5,6 +5,7 @@ import { t } from '../../src/shared/i18n';
 import { formatDuration } from '../../src/shared/time';
 import { createClipBar } from '../../src/ui/bar';
 import { CHECK, DOWN } from '../../src/ui/icons';
+import { barCSS } from '../../src/ui/styles.js';
 import { createPill } from '../../src/ui/pill';
 
 // jsdom lacks these; the bar needs only their shape.
@@ -70,9 +71,9 @@ function calls(): Spies {
   };
 }
 
-function open(over: Partial<BarModel> = {}) {
+function open(over: Partial<BarModel> = {}, player?: HTMLVideoElement) {
   const cb = calls();
-  const bar: ClipBar = createClipBar(model(over), cb as unknown as BarCallbacks);
+  const bar: ClipBar = createClipBar(model(over), cb as unknown as BarCallbacks, player);
   const root = roots.get(bar.el)!;
   const $ = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector(s) as T;
   return { bar, cb, root, $ };
@@ -81,23 +82,23 @@ const key = (el: EventTarget, k: string, init: KeyboardEventInit = {}) =>
   el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, composed: true, cancelable: true, ...init }));
 
 describe('createClipBar', () => {
-  it('measures only the real initial slot, including a viewport-docked notice', () => {
+  it('at rest the dock is placed without being measured; with its line open it is measured once a time', () => {
     const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect');
     try {
       const { bar, $ } = open();
       const measurements = () => rect.mock.contexts.filter((el) => el === $('.bar')).length;
-      expect(measurements()).toBe(0);
       const viewport = { width: 1280, height: 800 };
       bar.place(new DOMRect(0, 0, 640, 360), viewport);
-      expect(measurements()).toBe(1);
       expect($('.bar').style.width).toBe('640px');
       bar.place(new DOMRect(0, 801, 0, 0), viewport);
-      expect(measurements()).toBe(2);
       expect($('.bar').style.width).toBe('960px');
-      // No room below the player. Only measure the inset layout.
       bar.place(new DOMRect(0, 100, 900, 700), viewport);
-      expect(measurements()).toBe(3);
       expect($('.bar').style.width).toBe('884px');
+      expect(measurements()).toBe(0);
+      $('.more').click();
+      expect(measurements()).toBe(1);
+      bar.place(new DOMRect(0, 0, 640, 360), viewport);
+      expect(measurements()).toBe(2);
     } finally {
       rect.mockRestore();
     }
@@ -141,40 +142,296 @@ describe('createClipBar', () => {
     expect(end.getAttribute('aria-valuenow')).toBe('61');
   });
 
-  it('Enter saves, Space plays the selection', () => {
-    const { root, cb } = open();
+  it('Enter opens the line that says what will be saved, then saves; Space plays the selection', () => {
+    const { root, cb, $ } = open();
     const start = root.querySelector<HTMLElement>('[role=slider]')!;
+    expect($('.bar').classList.contains('slim')).toBe(true);
+    key(start, 'Enter');
+    expect(cb.onSave).not.toHaveBeenCalled();
+    expect($('.bar').classList.contains('slim')).toBe(false);
     key(start, 'Enter');
     expect(cb.onSave).toHaveBeenCalledTimes(1);
     key(start, ' ');
     expect(cb.onPlaySelection).toHaveBeenCalledTimes(1);
   });
 
-  it('warns before Record instead starts a high-resolution take, even in fast copy mode', () => {
-    const { bar, $ } = open({ highResolution: true, mode: 'fast' });
-    bar.update({ state: { kind: 'notice', tone: 'warn', message: 'Copy failed.',
-      actions: [{ id: 'record-instead', label: 'Record instead' }] } });
-    const button = $('[data-id="record-instead"]');
-    expect(button.getAttribute('aria-describedby')).toBe('pc-msg');
-    expect($('#pc-msg').textContent).toBe('Copy failed. ' + t('recordQualityHint'));
-    bar.update({ highResolution: false });
-    expect($('#pc-msg').textContent).toBe('Copy failed.');
-    expect($('[data-id="record-instead"]')).toBe(button);
-    bar.update({ highResolution: true });
-    expect($('#pc-msg').textContent).toBe('Copy failed. ' + t('recordQualityHint'));
+  it('a held Space plays or pauses once', () => {
+    const { root, cb } = open();
+    const start = root.querySelector<HTMLElement>('[role=slider]')!;
+    key(start, ' ');
+    for (let i = 0; i < 5; i++) key(start, ' ', { repeat: true });
+    expect(cb.onPlaySelection).toHaveBeenCalledTimes(1);
   });
 
-  it('offers the player quality tip only for high-resolution recording, without hiding rights or errors', () => {
-    const { bar, $ } = open({ highResolution: true, mode: 'fast' });
-    const message = () => $('#pc-msg').textContent;
-    expect(message()).not.toContain('1080p');
-    bar.update({ mode: 'record' });
-    expect(message()).toContain('1080p');
-    expect(message()).toContain(t('rightsLine'));
-    bar.update({ highResolution: false });
-    expect(message()).not.toContain('1080p');
-    bar.update({ highResolution: true, state: { kind: 'notice', tone: 'error', message: 'Try again', actions: [] } });
-    expect(message()).toBe('Try again');
+  it('I and O take the frame on show, not the last position the bar was told', () => {
+    const video = document.body.appendChild(document.createElement('video'));
+    let at = 47.25;
+    Object.defineProperty(video, 'currentTime', { get: () => at, set() {} });
+    const cb = calls();
+    const bar = createClipBar(model(), cb as unknown as BarCallbacks, undefined, video);
+    const start = roots.get(bar.el)!.querySelector<HTMLElement>('[role=slider]')!;
+    key(start, 'i');
+    expect(cb.onRangeChange).toHaveBeenLastCalledWith({ start: 47.25, end: 60 }, 'start', 'commit');
+    at = 52.5;
+    key(start, 'o');
+    expect(cb.onRangeChange).toHaveBeenLastCalledWith({ start: 47.25, end: 52.5 }, 'end', 'commit');
+    video.remove();
+  });
+
+  describe('a written time can be typed over', () => {
+    const field = (over: Partial<BarModel> = {}, which = '.in bdi') => {
+      const o = open({ range: { start: 30, end: 90 }, windowEnd: 7200, maxClip: 600, ...over });
+      const el = o.$(which);
+      el.tabIndex = 0;
+      const type = (text: string, k = 'Enter') => {
+        el.focus();
+        el.textContent = text;
+        key(el, k);
+      };
+      return { ...o, el, type, shown: () => el.textContent };
+    };
+
+    it('names each time after its edge and offers it as a text field', () => {
+      const { root } = open();
+      const fields = [...root.querySelectorAll('.ro bdi')].slice(0, 2) as HTMLElement[];
+      expect(fields.map((f) => f.ariaLabel)).toEqual([t('ariaStart'), t('ariaEnd')]);
+      expect(fields.map((f) => f.role)).toEqual(['textbox', 'textbox']);
+      expect(fields.map((f) => f.contentEditable)).toEqual(['plaintext-only', 'plaintext-only']);
+    });
+
+    it.each([
+      ['45', 45],
+      ['0:45.5', 45.5],
+      ['0:45,25', 45.25],
+      ['1:02.125', 62.125],
+      ['0:01:02', 62],
+    ])('Enter sets the start to %s and goes back to its handle', (text, start) => {
+      const { type, cb, root } = field();
+      type(text);
+      expect(cb.onRangeChange).toHaveBeenLastCalledWith({ start, end: 90 }, 'start', 'commit');
+      expect(root.activeElement).toBe(root.querySelector('[role=slider]'));
+      expect(cb.onSave).not.toHaveBeenCalled();
+    });
+
+    it('sets the end, hours and all', () => {
+      const { type, cb } = field({ range: { start: 3600, end: 3700 } }, '.out bdi');
+      type('1:02:03.5');
+      expect(cb.onRangeChange).toHaveBeenLastCalledWith({ start: 3600, end: 3723.5 }, 'end', 'commit');
+    });
+
+    it('leaves the clip alone for something that is no time, for Esc and on leaving', () => {
+      const { type, cb, shown, el, root } = field();
+      const before = shown();
+      type('soon');
+      expect(shown()).toBe(before);
+      type('55', 'Escape');
+      expect(shown()).toBe(before);
+      expect(root.activeElement).toBe(root.querySelector('[role=slider]'));
+      el.focus();
+      el.textContent = '55';
+      el.blur();
+      expect(shown()).toBe(before);
+      expect(cb.onRangeChange).not.toHaveBeenCalled();
+      expect(cb.onClose).not.toHaveBeenCalled();
+    });
+
+    it('is not overwritten while the page plays on, and hides its keys from the page and the bar', () => {
+      const { el, bar, cb } = field();
+      const seen = vi.fn();
+      window.addEventListener('keydown', seen);
+      el.focus();
+      el.textContent = '1:';
+      bar.update({ playhead: 46, range: { start: 31, end: 90 } });
+      expect(el.textContent).toBe('1:');
+      for (const k of ['1', 'k', 'i', 'o', ' ', 'ArrowRight']) key(el, k);
+      expect(seen).not.toHaveBeenCalled();
+      expect(cb.onPlaySelection).not.toHaveBeenCalled();
+      expect(cb.onRangeChange).not.toHaveBeenCalled();
+      window.removeEventListener('keydown', seen);
+    });
+
+    it('does nothing while the clip is being saved', () => {
+      const { type, bar, cb } = field();
+      bar.update({ state: { kind: 'saving', fraction: 0.2 } });
+      type('45');
+      expect(cb.onRangeChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('until a first clip is saved', () => {
+    const start = async (saved: Record<string, unknown>, over: Partial<BarModel> = {}, set = vi.fn(async () => {})) => {
+      vi.stubGlobal('chrome', { storage: { local: { get: vi.fn(async () => saved), set } } });
+      const o = open(over, document.createElement('video'));
+      await vi.waitFor(() => expect(o.$('.bar').classList.contains('wait')).toBe(false));
+      return { ...o, set, unfolded: () => !o.$('.bar').classList.contains('slim') };
+    };
+    const saved = { state: { kind: 'saved', filename: 'a.mp4', actions: [] } } as Partial<BarModel>;
+
+    it('opens with its line and says what to do', async () => {
+      const { $, unfolded } = await start({});
+      expect(unfolded()).toBe(true);
+      expect($('.msg').textContent).toContain(t('firstSteps'));
+    });
+
+    it('says it no more afterwards, here and in the next bar', async () => {
+      const { $, bar, set } = await start({});
+      bar.update(saved);
+      expect(set).toHaveBeenCalledExactlyOnceWith({ clipped: true });
+      bar.update({ state: { kind: 'ready' } });
+      expect($('.msg').textContent).not.toContain(t('firstSteps'));
+      const next = await start({ clipped: true });
+      expect(next.unfolded()).toBe(false);
+      expect(next.$('.msg').textContent).not.toContain(t('firstSteps'));
+    });
+
+    it('says a clip was saved also when the extension was updated meanwhile', async () => {
+      const { bar, $ } = await start({}, {}, vi.fn(() => { throw new Error('Extension context invalidated.'); }));
+      expect(() => bar.update(saved)).not.toThrow();
+      await new Promise((r) => setTimeout(r));
+      expect($('.bar').textContent).toContain('a.mp4');
+    });
+  });
+
+  it.each([true, false])('a stop has its settings, its Close and what helps in one place, also with a film strip (%s)', (strip) => {
+    const { $, bar } = open({}, strip ? document.createElement('video') : undefined);
+    bar.update({ state: { kind: 'stop', reason: 'blocked-host', message: 'no', actions: [{ id: 'open-player', label: 'Open', primary: true }] } });
+    expect([...$('.row').children].slice(-3)).toEqual([$('.settings'), $('.end'), $('.acts')]);
+    expect($('.acts').textContent).toBe('Open');
+  });
+
+  describe('the gear turns the bar over', () => {
+    const turnOver = async (over: Partial<BarModel> = {}, view: Record<string, unknown> = {}) => {
+      const store: Record<string, unknown> = { barView: { quiet: true, width: 500, ...view } };
+      const set = vi.fn(async (v: object) => void Object.assign(store, v));
+      vi.stubGlobal('chrome', { storage: { local: { get: vi.fn(async () => ({ ...store })), set } } });
+      const o = open(over);
+      await vi.waitFor(() => expect(o.$('.bar').classList.contains('wait')).toBe(false));
+      o.$('.settings').focus();
+      o.$('.settings').click();
+      await vi.waitFor(() => expect(o.$('.back')).not.toBeNull());
+      const [hover, quiet, detail, mascot] = o.root.querySelectorAll<HTMLInputElement>('.back input');
+      return { ...o, store, set, hover: hover!, quiet: quiet!, mascot: mascot!, detail: detail!, corner: o.$<HTMLSelectElement>('.back select') };
+    };
+
+    it('shows what is changed most, as it is set now, and starts there', async () => {
+      const { $, root, cb, quiet, detail, hover } = await turnOver({ allSites: true });
+      expect(cb.onAction).not.toHaveBeenCalled();
+      expect($('.bar').classList.contains('turned')).toBe(true);
+      expect([...$('.back').querySelectorAll('label')].map((l) => l.querySelector('span')!.textContent)).toEqual(
+        ['hoverLabel', 'sideLabel', 'quietLabel', 'viewMode', 'mascotLabel'].map((k) => t(k as never)));
+      expect([hover.checked, quiet.checked, detail.checked]).toEqual([true, true, false]);
+      // Quiet mode hides the Clip button, so its two settings wait.
+      expect(hover.disabled).toBe(true);
+      expect(root.activeElement).toBe(quiet);
+    });
+
+    it('saves a change at once, keeps the rest of the view, and applies quiet to the bar on show', async () => {
+      const { $, store, quiet } = await turnOver({}, { follow: false });
+      expect($('.bar').hasAttribute('data-quiet')).toBe(true);
+      quiet.click();
+      await vi.waitFor(() => expect((store.barView as { quiet: boolean }).quiet).toBe(false));
+      expect(store.barView).toMatchObject({ width: 500, follow: false, hover: true, right: false, detail: false });
+      expect($('.bar').hasAttribute('data-quiet')).toBe(false);
+    });
+
+    it('the mascot is off until someone turns it on, and quiet mode puts it away without forgetting that', async () => {
+      // Turned over at once: jsdom has no animations.
+      vi.stubGlobal('matchMedia', (q: string) => ({ matches: /reduced-motion/.test(q), media: q, addEventListener() {}, removeEventListener() {} }));
+      const { $, store, quiet, mascot } = await turnOver({}, { quiet: false });
+      const view = () => store.barView as { mascot?: boolean };
+      expect([mascot.checked, $('.pet').hasAttribute('hidden')]).toEqual([false, true]);
+      mascot.click();
+      await vi.waitFor(() => expect(view().mascot).toBe(true));
+      expect($('.pet').hasAttribute('hidden')).toBe(false);
+      quiet.click();
+      await vi.waitFor(() => expect($('.pet').hasAttribute('hidden')).toBe(true));
+      expect([mascot.checked, mascot.disabled, view().mascot]).toEqual([true, true, true]);
+    });
+
+    it('puts a switch back and says so when it could not be saved', async () => {
+      const { $, set, detail } = await turnOver();
+      set.mockRejectedValueOnce(new Error('full'));
+      detail.click();
+      await vi.waitFor(() => expect($('.back [role=status]').textContent).toBe(t('viewError')));
+      expect(detail.checked).toBe(false);
+    });
+
+    it('leaves out the Clip button on videos while it has no access to pages', async () => {
+      const { hover, corner } = await turnOver({ allSites: false });
+      expect(hover.closest('label')!.hidden).toBe(true);
+      expect(corner.closest('label')!.hidden).toBe(true);
+    });
+
+    it('Done and Escape turn it back, to the gear, without closing the bar', async () => {
+      const { $, root, cb } = await turnOver();
+      [...$('.back').querySelectorAll('button')].at(-1)!.click();
+      expect($('.back')).toBeNull();
+      expect($('.bar').classList.contains('turned')).toBe(false);
+      expect(root.activeElement).toBe($('.settings'));
+      $('.settings').click();
+      await vi.waitFor(() => expect($('.back')).not.toBeNull());
+      key($('.back input'), 'Escape');
+      expect($('.back')).toBeNull();
+      expect(cb.onClose).not.toHaveBeenCalled();
+      key($('.settings'), 'Escape');
+      expect(cb.onClose).toHaveBeenCalledOnce();
+    });
+
+    it('the clip keys do nothing there, and a stop shows its message', async () => {
+      const { $, bar, cb, detail } = await turnOver();
+      for (const k of ['i', 'o', ' ', 'Enter']) key(detail, k);
+      expect(cb.onRangeChange).not.toHaveBeenCalled();
+      expect(cb.onSave).not.toHaveBeenCalled();
+      expect(cb.onPlaySelection).not.toHaveBeenCalled();
+      bar.update({ state: { kind: 'stop', reason: 'drm', message: t('stopDrm') } });
+      expect($('.back')).toBeNull();
+      expect($('.stopm').hidden).toBe(false);
+    });
+
+    it('a message that sends people to settings: the gear opens the page with the switch, not the back', async () => {
+      const { $, bar, cb } = await turnOver();
+      bar.update({ state: { kind: 'notice', tone: 'warn', message: 'x', actions: [{ id: 'open-settings', label: 'y', primary: true }] } });
+      expect($('.back')).toBeNull();
+      $('.settings').click();
+      await vi.waitFor(() => expect(cb.onAction).toHaveBeenCalledWith('open-settings'));
+      expect($('.back')).toBeNull();
+    });
+
+    it('All settings opens the page', async () => {
+      const { $, cb } = await turnOver();
+      $('.back .act').click();
+      expect(cb.onAction).toHaveBeenCalledWith('open-settings');
+    });
+  });
+
+  it('settings sit on the first row, named, and open their page when the switches cannot be read', async () => {
+    const { $, cb } = open();
+    const settings = $<HTMLButtonElement>('.row .settings');
+    expect(settings.closest('[hidden]')).toBeNull();
+    expect(settings.getAttribute('aria-label')).toBe(t('actionSettings'));
+    settings.click();
+    await vi.waitFor(() => expect(cb.onAction).toHaveBeenCalledWith('open-settings'));
+  });
+
+  it('settings can be opened from a video Momentsnip will not save', async () => {
+    const { $, cb } = open({ state: { kind: 'stop', reason: 'drm', message: t('stopDrm') } });
+    const settings = $<HTMLButtonElement>('.settings');
+    expect(settings.closest('[hidden]')).toBeNull();
+    expect(settings.getAttribute('aria-label')).toBe(t('actionSettings'));
+    settings.click();
+    await vi.waitFor(() => expect(cb.onAction).toHaveBeenCalledWith('open-settings'));
+  });
+
+  it('shows the rights line alone, with keyboard guidance, whether or not the video can be copied', () => {
+    const { bar, $ } = open();
+    const msg = $('#pc-msg');
+    expect(msg.firstChild?.textContent).toBe(t('rightsLine'));
+    expect(msg.tabIndex).toBe(0);
+    expect($('.guide').textContent).toContain(t('rangeKeys'));
+    expect($('.acts').children).toHaveLength(0);
+    bar.update({ mode: 'none', modeDetail: '' });
+    expect(msg.textContent).toContain(t('rightsLine'));
+    expect($('.acts').children).toHaveLength(0);
   });
 
   it('the ready bar shows the rights line (R4)', () => {
@@ -184,7 +441,7 @@ describe('createClipBar', () => {
   });
 
   it('a range longer than the mode allows blocks Save and says why', () => {
-    const { root, cb, $ } = open({ range: { start: 0, end: 100 }, maxClip: 60, mode: 'record' });
+    const { root, cb, $ } = open({ range: { start: 0, end: 100 }, maxClip: 60 });
     expect($('.save').getAttribute('aria-disabled')).toBe('true');
     // The exact sentence: the rights line (the default text) must not pass for "says why".
     expect($('#pc-msg').textContent).toBe(t('noticeTooLong', formatDuration(60)));
@@ -201,6 +458,48 @@ describe('createClipBar', () => {
     key(start, 'Escape');
     expect(cb.onCancel).toHaveBeenCalledTimes(1);
     expect(cb.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a save that goes on by itself: Esc and Close leave it alone, only Cancel stops it', () => {
+    const { root, cb, bar, $ } = open();
+    bar.update({ state: { kind: 'saving', fraction: 0.3, free: true } });
+    expect($('.close').hidden).toBe(false);
+    expect($('.cancel').hidden).toBe(false);
+    key(root.querySelector('[role=slider]')!, 'Escape');
+    $('.close').click();
+    expect(cb.onClose).toHaveBeenCalledTimes(2);
+    expect(cb.onCancel).not.toHaveBeenCalled();
+    $('.cancel').click();
+    expect(cb.onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens with the focus shown; a pointer takes the ring away, a key brings it back', () => {
+    const { root, $ } = open({}, document.createElement('video'));
+    expect($('.bar').classList.contains('keys')).toBe(true);
+    window.dispatchEvent(new Event('pointermove'));
+    expect($('.bar').classList.contains('keys')).toBe(false);
+    key(root.querySelector('[role=slider]')!, 'ArrowRight');
+    expect($('.bar').classList.contains('keys')).toBe(true);
+    $('.bar').dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect($('.bar').classList.contains('keys')).toBe(false);
+  });
+
+  it('a clip that failed on the side is said once, in every state, and in the warning colour', () => {
+    const { bar, $, root } = open();
+    const alert = root.querySelector('[role=alert]')!;
+    bar.update({ state: { kind: 'saving', fraction: .2, free: true }, waiting: 1 });
+    bar.update({ waiting: -1 });
+    expect($('#pc-msg').textContent).toBe(t('setAsideFailed'));
+    expect($('#pc-msg').dataset.tone).toBe('error');
+    expect(alert.textContent).toBe(t('setAsideFailed'));
+    alert.textContent = '';
+    bar.update({ waiting: -1 });
+    expect(alert.textContent).toBe('');
+    bar.update({ state: { kind: 'ready' } });
+    expect($('#pc-msg').textContent).toContain(t('setAsideFailed'));
+    expect($('#pc-msg').dataset.tone).toBe('error');
+    bar.update({ waiting: 0 });
+    expect($('#pc-msg').dataset.tone).toBeUndefined();
   });
 
   it('Esc typed in a page field is left alone', () => {
@@ -221,8 +520,6 @@ describe('createClipBar', () => {
     expect($('.cancel').hidden).toBe(false);
     expect($('.close').hidden).toBe(true);
 
-    bar.update({ state: { kind: 'recording', fraction: 0.4 } });
-    expect(kind()).toBe('recording');
     expect($('.save').getAttribute('aria-disabled')).toBe('true');
 
     bar.update({ state: { kind: 'saved', filename: 'clip.mp4', actions: [] } });
@@ -231,10 +528,10 @@ describe('createClipBar', () => {
     expect($('.toast').textContent).toContain('clip.mp4');
     expect($('.cancel').hidden).toBe(true);
 
-    bar.update({ state: { kind: 'notice', tone: 'warn', message: 'Blocked here.', actions: [{ id: 'record', label: 'Record it instead' }] } as never });
+    bar.update({ state: { kind: 'notice', tone: 'warn', message: 'Blocked here.', actions: [{ id: 'retry', label: 'Try again' }] } });
     expect(kind()).toBe('notice');
     expect($('#pc-msg').textContent).toContain('Blocked here.');
-    expect(root.querySelector('.acts [data-id=record]')).not.toBeNull();
+    expect(root.querySelector('.acts [data-id=retry]')).not.toBeNull();
 
     bar.update({ state: { kind: 'stop', reason: 'drm', message: 'Protected.' } });
     expect(kind()).toBe('stop');
@@ -387,7 +684,53 @@ describe('bar fixes (review wave)', () => {
     expect(cb.onPlaySelection).toHaveBeenCalledTimes(1);
   });
 
-  it('a saved toast with an action stays; one without hides after 6 s, not while hovered (#34)', () => {
+  it('a plain wheel over the strip is the page\'s own; with Ctrl it zooms', () => {
+    const { $ } = open({ windowEnd: 40, range: { start: 0, end: 40 } });
+    const wheel = (init: WheelEventInit) => {
+      const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -100, ...init });
+      $('.tl').dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(wheel({})).toBe(false);
+    expect(wheel({ deltaY: 0, deltaX: 100 })).toBe(false);
+    expect(wheel({ ctrlKey: true })).toBe(true);
+    expect(wheel({})).toBe(false);
+    // Zoomed in, a sideways wheel moves the strip.
+    expect(wheel({ deltaY: 0, deltaX: 100 })).toBe(true);
+  });
+
+  it('player shortcuts typed on the bar stay there; the browser\'s own do not', () => {
+    const { root } = open();
+    const page = vi.fn();
+    document.addEventListener('keydown', page);
+    for (const k of ['k', 'F', 'm', 'j', 'ArrowUp']) key(root.querySelector('.save')!, k);
+    expect(page).not.toHaveBeenCalled();
+    key(root.querySelector('.save')!, 'f', { ctrlKey: true });
+    expect(page).toHaveBeenCalledTimes(1);
+    document.removeEventListener('keydown', page);
+  });
+
+  it('a save that goes on by itself leaves the strip free, and the line says what becomes of it', () => {
+    const { bar, cb, root, $ } = open();
+    const start = root.querySelector<HTMLElement>('[role=slider]')!;
+    bar.update({ state: { kind: 'saving', fraction: .2 } });
+    key(start, 'ArrowRight');
+    expect(cb.onRangeChange).not.toHaveBeenCalled();
+    bar.update({ state: { kind: 'saving', fraction: .2, free: true } });
+    expect($('#pc-msg').textContent).toBe(t('savingNext'));
+    key(start, 'ArrowRight');
+    expect(cb.onRangeChange).toHaveBeenCalled();
+    bar.update({ state: { kind: 'saving', fraction: -1, free: true } });
+    expect($('.lbl').textContent).toBe(t('savingWait'));
+    bar.update({ state: { kind: 'ready' }, waiting: 1 });
+    expect($('#pc-msg').textContent).toContain(t('stillSaving'));
+    bar.update({ waiting: -1 });
+    expect($('#pc-msg').textContent).toContain(t('setAsideFailed'));
+    bar.update({ waiting: 0 });
+    expect($('#pc-msg').textContent).not.toContain(t('setAsideFailed'));
+  });
+
+  it('"Saved" stays until the clip changes, with or without an action', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { bar, $ } = open();
     bar.update({ state: { kind: 'saved', filename: 'a.mp4', actions: [{ id: 'open-handoff', label: 'Open Tiltup' }] } });
@@ -397,22 +740,20 @@ describe('bar fixes (review wave)', () => {
     expect($('.toast').hidden).toBe(true);
 
     bar.update({ state: { kind: 'saved', filename: 'b.mp4', actions: [] } });
-    $('.toast').dispatchEvent(new Event('pointerenter'));
-    vi.advanceTimersByTime(7000);
+    vi.advanceTimersByTime(60_000);
     expect($('.toast').hidden).toBe(false);
-    $('.toast').dispatchEvent(new Event('pointerleave'));
-    vi.advanceTimersByTime(6100);
+    bar.update({ state: { kind: 'ready' } });
     expect($('.toast').hidden).toBe(true);
-    expect($('#pc-msg').hidden).toBe(false);
+    expect($('.bar').dataset.kind).toBe('ready');
   });
 
-  it('clears a refused-copy alert once the user starts recording', () => {
+  it('clears a refused-copy alert once the user tries again', () => {
     const { bar, root } = open();
     const message = t('noticeRefused');
     bar.update({ state: { kind: 'notice', tone: 'error', message, actions: [] } });
     const alert = root.querySelector('[role=alert]')!;
     expect(alert.textContent).toBe(message);
-    bar.update({ state: { kind: 'recording', fraction: 0 } });
+    bar.update({ state: { kind: 'saving', fraction: 0 } });
     expect(alert.textContent).toBe('');
   });
 
@@ -462,8 +803,9 @@ describe('bar fixes (review wave)', () => {
       reads = 0;
       bar.update({ state: { kind: 'stop', reason: 'drm', message: 'A longer stop sentence than before.' } });
       expect(reads).toBeGreaterThan(0); // stop -> stop
-      const b2 = open({ maxClip: 60 }).bar;
+      const o2 = open({ maxClip: 60 }), b2 = o2.bar;
       b2.place(new DOMRect(0, 0, 640, 360), { width: 1280, height: 800 });
+      o2.$('.more').click(); // the line is on show, so its height counts
       reads = 0;
       b2.update({ range: { start: 30, end: 50 } });
       expect(reads).toBe(0); // same message line
@@ -482,7 +824,6 @@ describe('bar fixes (review wave)', () => {
     bar.update({ playingSelection: true });
     expect(play.getAttribute('aria-label')).toBe(t('barPauseSelection'));
     expect(play.getAttribute('aria-label')).toBe('Pause selection');
-    expect(play.title).toBe(t('barPauseSelection'));
     expect(play.innerHTML).not.toBe(icon);
     play.click();
     expect(cb.onPlaySelection).toHaveBeenCalledTimes(1);
@@ -524,6 +865,7 @@ describe('bar fixes (review wave)', () => {
   it('a drag reads the canvas box once, and again after the bar is re-placed mid-drag', () => {
     const { bar, $ } = open();
     bar.place(new DOMRect(0, 0, 640, 360), { width: 1280, height: 800 });
+    $('.more').click(); // already open: at rest the first pull opens the line, which places the bar again
     const tl = $('.tl');
     const canvas = $('canvas');
     let left = 0;
@@ -550,15 +892,59 @@ describe('bar fixes (review wave)', () => {
     ptr('pointerup', 540);
   });
 
+  it('a quick release ends where the pointer let go, not at the frame the drag last previewed', () => {
+    const { bar, cb, $ } = open({ range: { start: 0, end: 10 } });
+    Object.defineProperty($('.tl'), 'clientWidth', { configurable: true, value: 600 });
+    bar.place(new DOMRect(0, 0, 640, 360), { width: 1280, height: 800 });
+    const tl = $('.tl');
+    tl.setPointerCapture = () => {};
+    const ptr = (type: string, x: number) =>
+      tl.dispatchEvent(
+        Object.assign(new MouseEvent(type, { clientX: x, clientY: 30, button: 0, bubbles: true, cancelable: true }), {
+          pointerId: 1,
+          pointerType: 'mouse',
+        }),
+      );
+    const end = (): number => (cb.onRangeChange.mock.lastCall![0] as { end: number }).end;
+    ptr('pointerdown', 200);
+    ptr('pointermove', 300);
+    ptr('pointermove', 304);
+    const letGo = end();
+    ptr('pointermove', 300);
+    expect(letGo - end()).toBeGreaterThan(0.2);
+    // The preview seek of that move lands, then the pointer goes 4 px on and lets go at once.
+    bar.update({ playhead: end() });
+    ptr('pointerup', 304);
+    expect(cb.onRangeChange.mock.lastCall![2]).toBe('commit');
+    expect(Math.abs(end() - letGo)).toBeLessThanOrEqual(0.05 + 1e-6);
+  });
+
+  it('a saved toast with a note about the file says it, shown and spoken, and stays', () => {
+    vi.useFakeTimers();
+    const { bar, $ } = open();
+    bar.update({ state: { kind: 'saved', filename: 'a.mp4', actions: [], note: t('savedLead', '4.4') } });
+    expect($('.toast').textContent).toContain('4.4 s from before your start');
+    vi.advanceTimersByTime(20_000);
+    expect($<HTMLElement>('.toast').hidden).toBe(false);
+    bar.destroy();
+    vi.useRealTimers();
+  });
+
   it('the saved toast sits in the message row in place of the rights line (#50)', () => {
     const { bar, $ } = open();
     bar.update({ state: { kind: 'saved', filename: 'clip.mp4', actions: [] } });
     expect($('.toast').parentElement!.classList.contains('msgrow')).toBe(true);
-    expect($('#pc-msg').hidden).toBe(true);
+    // The style sheet hides the rights line; a clip that failed is told beside the saved one.
+    expect(barCSS()).toContain('.bar[data-kind=saved] .msg:not([data-tone=error]){display:none}');
+    expect($('#pc-msg').dataset.tone).toBeUndefined();
+    bar.update({ waiting: -1 });
+    expect($('#pc-msg').dataset.tone).toBe('error');
+    expect($('#pc-msg').textContent).toBe(t('setAsideFailed'));
+    expect($('.toast').hidden).toBe(false);
     expect($('.toast b').title).toBe('clip.mp4');
   });
 
-  it('with a hand-off address, the toast says to choose the file in the editor (#57)', () => {
+  it.runIf(__PC_HANDOFF__)('with a hand-off address, the toast says to choose the file in the editor (#57)', () => {
     const { bar, $ } = open();
     const handoff = [{ id: 'open-handoff' as const, label: t('actionOpenHandoff') }];
     bar.update({ state: { kind: 'saved', filename: 'clip.mp4', actions: handoff, confirmed: true } });
@@ -573,9 +959,10 @@ describe('bar fixes (review wave)', () => {
 
   it('shows the slider and close keys without changing the controls or their names', () => {
     const { $, root } = open();
-    expect($('#pc-msg').textContent).toContain('← → Move focused handle · Esc Close');
+    expect($('#pc-msg').textContent).toContain('← → Move this end · Esc Close');
     for (const h of root.querySelectorAll('[role=slider]')) expect(h.getAttribute('title')).toBe(t('rangeKeys'));
-    expect($('.close').title).toBe('Close (Esc)');
+    expect($('.close').dataset.tip).toBe('Close (Esc)');
+    expect($('.close').getAttribute('aria-label')).toBe('Close Momentsnip');
   });
 
   it('the toast and the announcement say saved only when Chrome reported the download complete', () => {
@@ -617,8 +1004,8 @@ describe('bar fixes (review wave)', () => {
     const { bar, $ } = open();
     expect($('.save').getAttribute('aria-describedby')).toBe('pc-mode pc-msg');
     expect($('#pc-mode').textContent).toContain(t('modeFast'));
-    bar.update({ mode: 'record', modeDetail: t('modeRecordDetail', '30 s') });
-    expect($('#pc-mode').textContent).toBe(`${t('modeRecord')} · takes 30 s`);
+    bar.update({ mode: 'none', modeDetail: '' });
+    expect($('#pc-mode')).toBeNull();
   });
 
   it.each([true, false])('a 61 s selection keeps the ordinary save messages (hand-off: %s)', (handoff) => {
@@ -630,17 +1017,17 @@ describe('bar fixes (review wave)', () => {
 
     const actions = handoff ? [{ id: 'open-handoff' as const, label: t('actionOpenHandoff') }] : [];
     bar.update({ state: { kind: 'saved', filename: 'c.mp4', actions, confirmed: true } });
-    expect($('.toast .tt').textContent).toBe(t(handoff ? 'toastSavedHandoff' : 'toastSaved', 'c.mp4'));
+    expect($('.toast .tt').textContent).toBe(t(handoff && __PC_HANDOFF__ ? 'toastSavedHandoff' : 'toastSaved', 'c.mp4'));
     bar.update({ state: { kind: 'saved', filename: 'd.mp4', actions } });
-    expect($('.toast .tt').textContent).toBe(t(handoff ? 'toastStartedHandoff' : 'toastStarted', 'd.mp4'));
+    expect($('.toast .tt').textContent).toBe(t(handoff && __PC_HANDOFF__ ? 'toastStartedHandoff' : 'toastStarted', 'd.mp4'));
   });
 
   it("a notice's primary action is the one lime action: Save goes quiet next to it", () => {
     const { bar, $ } = open();
     bar.update({
-      state: { kind: 'notice', tone: 'warn', message: 'x', actions: [{ id: 'record-instead', label: t('actionRecordInstead'), primary: true }] },
+      state: { kind: 'notice', tone: 'warn', message: 'x', actions: [{ id: 'retry', label: t('actionRetry'), primary: true }] },
     });
-    expect($('.act.primary').textContent).toBe(t('actionRecordInstead'));
+    expect($('.act.primary').textContent).toBe(t('actionRetry'));
     expect($('.bar').matches('[data-kind=notice]:has(.act.primary)')).toBe(true);
   });
 
@@ -686,13 +1073,58 @@ describe('bar fixes (review wave)', () => {
     expect($('.stopm').textContent).toBe('Off on this site.');
   });
 
-  it('Save carries only its label; the width sizers are hidden from text and names', () => {
-    const { $, root } = open();
-    expect($('.save').textContent).toBe(t('barSave'));
-    const sizers = [...root.querySelectorAll<HTMLElement>('.save .sz, .szc')];
-    expect(sizers.length).toBe(5);
-    for (const s of sizers) expect(s.getAttribute('aria-hidden')).toBe('true');
-    expect(sizers.map((s) => s.dataset.a)).toContain(t('recordingProgress', ['5:00', '5:00']));
+  it('Save says what it does and how long the clip is, once each, and More opens the tools', () => {
+    const { $, bar } = open();
+    expect($('.save .lbl').textContent).toBe(t('barSave'));
+    expect($('.save .len').textContent).toContain('30 s');
+    bar.update({ range: { start: 30, end: 42 } });
+    expect($('.save .len').textContent).toContain('12 s');
+    const more = $('.more');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect($('.precision').hidden).toBe(true);
+    more.click();
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect($('.precision').hidden).toBe(false);
+    expect(more.getAttribute('aria-label')).toBe(t('barLess'));
+    more.click();
+    expect($('.precision').hidden).toBe(true);
+  });
+
+  it('the mascot is decoration: unnamed, out of the way of the pointer, and still for people who ask for that', () => {
+    const { $, bar } = open();
+    const pet = $('.pet');
+    expect(pet.getAttribute('aria-hidden')).toBe('true');
+    const moves = (pet.animate = vi.fn(() => ({}) as Animation));
+    bar.update({ state: { kind: 'saving', fraction: 0 } });
+    bar.update({ state: { kind: 'saved', filename: 'a.mp4', actions: [] } });
+    expect(moves).toHaveBeenCalled();
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: /reduced-motion/.test(q), media: q, addEventListener() {}, removeEventListener() {} }));
+    const calm = open(), still = (calm.$('.pet').animate = vi.fn(() => ({}) as Animation));
+    calm.bar.update({ state: { kind: 'saving', fraction: 0 } });
+    calm.bar.update({ state: { kind: 'saved', filename: 'a.mp4', actions: [] } });
+    expect(still).not.toHaveBeenCalled();
+  });
+
+  it('changes width within the viewport without committing a different cut', () => {
+    const { bar, $, cb } = open();
+    const rect = new DOMRect(30, 20, 640, 300);
+    bar.place(rect, {width: 880, height: 800});
+    $('.more').click();
+    const width = $<HTMLInputElement>('.precision input');
+    width.value = '800';
+    width.dispatchEvent(new Event('input'));
+    expect($('.bar').style.width).toBe('640px');
+    expect(width.getAttribute('aria-valuetext')).toBe('800 px');
+    width.dispatchEvent(new Event('change'));
+    expect($('.bar').style.width).toBe('800px');
+    expect($('.bar').style.left).toBe('8px');
+    bar.place(rect, {width: 390, height: 600});
+    expect($('.bar').style.width).toBe('374px');
+    bar.place(rect, {width: 880, height: 800});
+    $('.precision button').click();
+    expect($('.bar').style.width).toBe('640px');
+    expect(cb.onRangeChange).not.toHaveBeenCalled();
+    expect(cb.onSave).not.toHaveBeenCalled();
   });
 
   it('the mode chip keeps its full text in its title when it truncates', () => {
@@ -803,6 +1235,77 @@ describe('bar fixes (review wave)', () => {
     expect(cb.onRangeChange).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), 'commit');
   });
 
+  describe('the two times are the handles', () => {
+    const tags = (over: Partial<BarModel> = {}) => {
+      const o = open(over);
+      const tl = o.$('.tl');
+      o.$('canvas').getBoundingClientRect = () => new DOMRect(0, 0, 632, 60);
+      Object.defineProperty(tl, 'clientWidth', { configurable: true, value: 632 });
+      tl.setPointerCapture = () => {};
+      // jsdom does not know that an editable element takes the focus.
+      for (const el of o.root.querySelectorAll<HTMLElement>('.ro bdi')) el.tabIndex = 0;
+      const ptr = (el: HTMLElement, type: string, x: number) =>
+        el.dispatchEvent(
+          Object.assign(new MouseEvent(type, { clientX: x, clientY: -10, button: 0, bubbles: true, cancelable: true }), {
+            pointerId: 1,
+            pointerType: 'mouse',
+          }),
+        );
+      /** The range that was reported last, and how. */
+      const last = () => o.cb.onRangeChange.mock.lastCall as [{ start: number; end: number }, string, string];
+      return { ...o, tl, ptr, last };
+    };
+
+    it.each([
+      ['.in bdi', 'start', 'end', -40],
+      ['.out bdi', 'end', 'start', 40],
+    ] as const)('pulling %s moves that end of the clip and leaves the other', (which, edge, other, by) => {
+      const { $, tl, ptr, last } = tags();
+      const from = edge === 'start' ? 166 : 316;
+      ptr($(which), 'pointerdown', from);
+      for (const x of [by / 4, by / 2, by]) ptr(tl, 'pointermove', from + x);
+      ptr(tl, 'pointerup', from + by);
+      const [range, moved, how] = last();
+      const was = { start: 30, end: 60 };
+      expect([moved, how, range[other]]).toEqual([edge, 'commit', was[other]]);
+      expect(Math.sign(range[edge] - was[edge])).toBe(Math.sign(by));
+    });
+
+    it('a click on a time moves nothing and starts typing there', () => {
+      const { $, root, tl, ptr, cb } = tags();
+      for (const x of [317, 316]) {
+        ptr($('.out bdi'), 'pointerdown', 316);
+        ptr(tl, 'pointermove', x);
+        ptr(tl, 'pointerup', x);
+        expect(root.activeElement).toBe($('.out bdi'));
+        $('.out bdi').blur();
+      }
+      expect(cb.onRangeChange).not.toHaveBeenCalled();
+    });
+
+    it('a press on the time being typed places the caret and is no drag', () => {
+      const { $, tl, ptr, cb } = tags();
+      $('.in bdi').focus();
+      ptr($('.in bdi'), 'pointerdown', 166);
+      ptr(tl, 'pointermove', 266);
+      ptr(tl, 'pointerup', 266);
+      expect(cb.onRangeChange).not.toHaveBeenCalled();
+    });
+
+    it('nothing moves while a clip is being saved', () => {
+      const { $, tl, ptr, cb } = tags({ state: { kind: 'saving', fraction: 0.2 } });
+      ptr($('.in bdi'), 'pointerdown', 166);
+      ptr(tl, 'pointermove', 66);
+      ptr(tl, 'pointerup', 66);
+      expect(cb.onRangeChange).not.toHaveBeenCalled();
+    });
+
+    it('each time says what pressing it does', () => {
+      const { root } = open();
+      expect([...root.querySelectorAll<HTMLElement>('.ro bdi')].map((e) => e.title || e.parentElement!.title)).toEqual([t('timeHint'), t('timeHint')]);
+    });
+  });
+
   it('with the handles close together a press takes the handle whose pill is nearer, not the one on top', () => {
     const { $, root } = open();
     const tl = $('.tl');
@@ -841,7 +1344,7 @@ describe('createPill', () => {
     const btn = roots.get(pill.el)!.querySelector('button')!;
     expect(btn.getAttribute('aria-label')).toBe('Clip this video');
     expect(btn.textContent).toContain('Clip');
-    pill.place({ left: 5, top: 6, width: 300, height: 200 } as DOMRectReadOnly);
+    pill.place(new DOMRect(5, 6, 300, 200));
     expect(pill.el.style.left).toBe('5px');
     expect(pill.el.style.width).toBe('300px');
     btn.click();

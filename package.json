@@ -1,13 +1,14 @@
 {
   "name": "momentsnip-extension",
-  "version": "0.1.1",
+  "version": "0.1.48",
   "private": true,
-  "description": "Momentsnip: clip a section of any web video. Chrome MV3 extension.",
+  "description": "Momentsnip clips sections of supported web videos in Chrome.",
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
     "build": "node scripts/build.mjs --target=dev",
     "build:store": "node scripts/build.mjs --target=store",
+    "package:store": "npm run build:store && python -I scripts/package-store.py",
     "build:e2e": "node scripts/build.mjs --target=e2e",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

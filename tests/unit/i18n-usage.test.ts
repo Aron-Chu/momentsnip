@@ -13,7 +13,7 @@ function walk(dir: string): string[] {
   );
 }
 const files = walk(join(root, 'src')).map((f) => ({ f: f.slice(root.length), text: readFileSync(f, 'utf8') }));
-const manifest = readFileSync(join(root, 'manifest.base.json'), 'utf8');
+const manifest = ['manifest.base.json', 'scripts/build.mjs'].map((f) => readFileSync(join(root, f), 'utf8')).join('\n');
 
 /**
  * First-wave keys no module reads yet. Listed so the gap is visible; the test
@@ -25,13 +25,13 @@ const NOT_YET_USED = new Set<string>([]);
 function usedKeys(): { key: string; where: string }[] {
   const out: { key: string; where: string }[] = [];
   for (const { f, text } of files) {
-    for (const m of text.matchAll(/\b(?:t|getMessage|label)\(\s*['"`](\w+)['"`]/g)) out.push({ key: m[1]!, where: f });
+    for (const m of text.matchAll(/\b(?:t|getMessage|label)\(\s*['"`](\w+)['"`](?!\s*\+)/g)) out.push({ key: m[1]!, where: f });
     for (const m of text.matchAll(/\bt\([^()'"`]*\?\s*['"`](\w+)['"`]\s*:\s*['"`](\w+)['"`]/g)) {
       out.push({ key: m[1]!, where: f }, { key: m[2]!, where: f });
     }
     for (const m of text.matchAll(/__MSG_(\w+)__/g)) out.push({ key: m[1]!, where: f });
   }
-  for (const m of manifest.matchAll(/__MSG_(\w+)__/g)) out.push({ key: m[1]!, where: 'manifest.base.json' });
+  for (const m of manifest.matchAll(/__MSG_(\w+)__/g)) out.push({ key: m[1]!, where: 'the manifest' });
   return out;
 }
 

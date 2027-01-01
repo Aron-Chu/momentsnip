@@ -5,12 +5,11 @@
  */
 import type { SourceKind } from './contracts';
 
-const HLS_TYPES = ['application/vnd.apple.mpegurl', 'application/x-mpegurl', 'audio/mpegurl', 'audio/x-mpegurl'];
-const MP4_TYPES = ['video/mp4', 'video/quicktime', 'video/x-m4v'];
+const HLS_TYPE = /^(application|audio)\/(x-|vnd\.apple\.)?mpegurl$/;
 
 // Segments, init segments, audio-only pieces, subtitles and images: never the playable source.
 const IGNORED_EXT = /\.(ts|m4s|m4a|m4f|aac|mp3|ac3|ec3|cmfa|cmfv|vtt|webvtt|srt|ttml|dfxp|key|jpe?g|png|gif|webp|avif|svg|ico|js|css|json|html?)$/i;
-const SEGMENT_NAME = /(^|[/_.-])(init|seg|segment|chunk|frag|fragment)[\w-]*\.(mp4|m4v)$/i;
+const SEGMENT_NAME = /(^|[/_.-])(init|seg|segment|chunk|frag|fragment)[\w-]*\.(mp4|m4v|webm)$/i;
 export const MASTER_NAME = /master|playlist|index/i;
 
 export function pathOf(url: string): string {
@@ -37,17 +36,17 @@ export function classifyUrl(url: string, contentType?: string, own = false): Sou
 export function classifyPath(path: string, contentType?: string, own = false): SourceKind | null {
   const ct = contentType?.split(';')[0]!.trim().toLowerCase();
   // Audio-labelled HLS playlists override filename exclusions, as before.
-  if (ct?.startsWith('audio/')) return HLS_TYPES.includes(ct) ? 'hls' : null;
-  if (ct && /^(image|text\/vtt|text\/css|text\/html|application\/javascript)/.test(ct)) return null;
-  if (ct === 'video/mp2t' || ct === 'video/iso.segment') return null;
+  if (ct?.startsWith('audio/')) return HLS_TYPE.test(ct) ? 'hls' : null;
+  if (ct && /^(image|text\/(vtt|css|html)|application\/javascript|video\/(mp2t|iso\.segment)$)/.test(ct)) return null;
   if (IGNORED_EXT.test(path) || (!own && SEGMENT_NAME.test(path))) return null;
   if (ct) {
-    if (HLS_TYPES.includes(ct)) return 'hls';
-    if (MP4_TYPES.includes(ct)) return 'mp4';
+    if (HLS_TYPE.test(ct)) return 'hls';
+    // Any whole file: the engine reads WebM like an MP4.
+    if (/^video\/(mp4|quicktime|x-m4v|webm)$/.test(ct)) return 'mp4';
     if (ct === 'application/dash+xml') return 'dash';
   }
   if (/\.m3u8?$/.test(path)) return 'hls';
-  if (/\.(mp4|m4v|mov)$/.test(path)) return 'mp4';
+  if (/\.(mp4|m4v|mov|webm)$/.test(path)) return 'mp4';
   if (/\.mpd$/.test(path)) return 'dash';
   return 'unknown';
 }

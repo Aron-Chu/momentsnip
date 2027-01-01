@@ -1,0 +1,48 @@
+name: Report a problem
+description: A video that won't clip, a wrong clip, or anything else that doesn't work.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This page is public. Please don't post private or unlisted links, sign-in details, or screenshots that show personal information.
+        For a security problem, use [private reporting](https://github.com/Aron-Chu/momentsnip/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: If Momentsnip showed a message, copy its words here.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      description: The steps you took. Add a link only if anyone may open that page. Otherwise name the site, or say what kind of page it is.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Momentsnip version
+      description: "Open chrome://extensions, find Momentsnip and choose Details. The number is under Version."
+      placeholder: "0.1.23"
+    validations:
+      required: true
+  - type: input
+    id: chrome
+    attributes:
+      label: Chrome version and system
+      description: "Shown at chrome://version."
+      placeholder: "Chrome 143 on Windows 11"
+    validations:
+      required: true
+  - type: dropdown
+    id: all-sites
+    attributes:
+      label: Was Work on all sites turned on?
+      options:
+        - "No"
+        - "Yes"
+        - "Not sure"
+    validations:
+      required: true

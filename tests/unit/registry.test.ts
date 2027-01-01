@@ -177,7 +177,23 @@ describe('MediaRegistry', () => {
     expect(MediaRegistry.from({ 1: { 0: [{ url: 'https://a.test/a.mp4', time: 1 }] } }).toJSON()).toEqual([]);
   });
 
-  it('stores url, kind and content type only, and restores an older snapshot that also has a time', () => {
+  it('keeps how long the file was that a player opened, until the player opens another one there', () => {
+    const r = new MediaRegistry(), url = 'https://a.test/v.mp4';
+    const size = () => r.get(1, 0).find((c) => c.url === url)?.size;
+    rec(r, url);
+    expect(size()).toBeUndefined();
+    expect(rec(r, url, { size: 1000 })).toBe(true);
+    expect(rec(r, url, { size: 1000 })).toBe(false);
+    // Another read of it, such as a script's, does not say.
+    expect(rec(r, url)).toBe(false);
+    rec(r, url, { contentType: 'video/mp4' });
+    expect(size()).toBe(1000);
+    expect(rec(r, url, { contentType: 'video/mp4', size: 2000 })).toBe(true);
+    expect(size()).toBe(2000);
+    expect(MediaRegistry.from(JSON.parse(JSON.stringify(r.toJSON()))).get(1, 0)).toEqual(r.get(1, 0));
+  });
+
+  it('stores url, kind and content type only when that is all there is, and restores an older snapshot that also has a time', () => {
     const r = new MediaRegistry();
     rec(r, 'https://a.test/v.mp4', { contentType: 'video/mp4' });
     expect(frameList(r, 1, 0)).toEqual([{ url: 'https://a.test/v.mp4', kind: 'mp4', contentType: 'video/mp4' }]);

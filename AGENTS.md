@@ -4,7 +4,7 @@ Momentsnip is a Chrome extension (Manifest V3) that saves only a
 chosen section of a web video as an MP4. It was split out of the Tiltup
 editor's codebase on 16 Dec 2026 and shares no code with it. The developer
 build can hand a saved clip to Tiltup, which the user opens themselves; the
-Web Store build leaves that hand-off out until Tiltup is open. Website:
+Web Store build leaves that hand-off out. Website:
 https://momentsnip.com/.
 
 ## Read first
@@ -16,6 +16,7 @@ https://momentsnip.com/.
 | Look and feel (Stub: warm ink, a lime Save stub, dotted perforations, the orange mark and menu band, no violet) | [docs/DESIGN.md](./docs/DESIGN.md) |
 | Measured speeds | [docs/BENCHMARKS.md](./docs/BENCHMARKS.md) |
 | Trying it as a user | [README.md](./README.md) |
+| Making a release | [docs/RELEASING.md](./docs/RELEASING.md) |
 
 ## Commands
 
@@ -29,7 +30,7 @@ Needs Node 22 or newer, and `ffmpeg` and `ffprobe` on PATH. CI runs both
 commands on every pull request; see `.github/workflows/ci.yml`.
 `.github/workflows/security.yml` audits the workflows (zizmor), scans new
 commits for secrets (gitleaks) and the lockfiles for known vulnerabilities
-(OSV-Scanner); CodeQL runs once the repository is public. Report security
+(OSV-Scanner), and CodeQL reads the code. Report security
 issues as `SECURITY.md` says, never in a public issue.
 
 ## Rules
@@ -44,4 +45,4 @@ issues as `SECURITY.md` says, never in a public issue.
 - Links to the website come from `SITE_LINKS` in `src/shared/site.ts`: short
   `momentsnip.com/go/...` addresses the site redirects. Change where they lead
   on the site, not here.
-- Keep Linear issue IDs out of branch names, commit messages and PR text.
+- Keep private tracker ids out of branch names, commit messages, PR text and files.

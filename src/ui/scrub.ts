@@ -5,7 +5,7 @@
  * 0.1 s or a nearby real mark on release (Alt = free), click = seek.
  */
 import type { ClipRange, RangeEdge, TimeSpan } from '../shared/contracts';
-import { LIMITS } from '../shared/contracts';
+import { clamp, LIMITS } from '../shared/contracts';
 import { nudge, normalizeRange, round3, type RangeLimits } from '../shared/time';
 import { tOf, xOf, type FieldMap } from './view';
 
@@ -18,7 +18,7 @@ export interface ScrubCtx {
   window: TimeSpan;
   limits: RangeLimits;
   map: FieldMap;
-  /** Real snap targets, seconds: segment boundaries, chapter starts, the playhead. */
+  /** Real snap targets, seconds: segment boundaries, chapter starts. */
   marks: readonly number[];
 }
 
@@ -26,6 +26,7 @@ export type Hit = 'start' | 'end' | 'field';
 export type PointerKind = 'mouse' | 'pen' | 'touch';
 
 export interface Gesture {
+  slide?: boolean;
   kind: 'pending' | 'draw' | 'handle' | 'dead';
   pointer: PointerKind;
   downX: number;
@@ -48,7 +49,7 @@ export function rubber(d: number, D = 80): number {
 }
 
 function clampT(t: number, ctx: ScrubCtx): number {
-  return Math.min(ctx.window[1], Math.max(ctx.window[0], t));
+  return clamp(t, ctx.window[0], ctx.window[1]);
 }
 
 /** Pointer x -> time inside the field, plus the rubber-band overshoot. */
@@ -56,7 +57,7 @@ function shape(x: number, ctx: ScrubCtx): { t: number; over: number } {
   const lo = ctx.map.x0;
   const hi = ctx.map.x0 + ctx.map.width;
   const over = x < lo ? -rubber(lo - x) : x > hi ? rubber(x - hi) : 0;
-  return { t: clampT(tOf(ctx.map, Math.min(hi, Math.max(lo, x))), ctx), over };
+  return { t: clampT(tOf(ctx.map, clamp(x, lo, hi)), ctx), over };
 }
 
 export function press(range: ClipRange, x: number, hit: Hit, pointer: PointerKind, now: number, ctx: ScrubCtx): Gesture {
@@ -69,7 +70,7 @@ export function press(range: ClipRange, x: number, hit: Hit, pointer: PointerKin
     downAt: now,
     edge,
     anchor: clampT(tOf(ctx.map, x), ctx),
-    grabDx: handle ? x - xOf(ctx.map, range[edge]) : 0,
+    grabDx: handle ? x - clamp(xOf(ctx.map, range[edge]), ctx.map.x0, ctx.map.x0 + ctx.map.width) : 0,
     before: { ...range },
     range: { ...range },
     over: 0,
@@ -98,7 +99,12 @@ export function move(g: Gesture, x: number, now: number, ctx: ScrubCtx): boolean
   }
   const [ws, we] = ctx.window;
   const p = shape(g.kind === 'handle' ? x - g.grabDx : x, ctx);
-  if (g.kind === 'draw') {
+  if (g.slide) {
+    const length = g.before.end - g.before.start;
+    const start = clamp(g.before.start + p.t - g.anchor, ws, Math.max(ws, we - length));
+    g.range = { start, end: Math.min(we, start + length) };
+    g.edge = 'start';
+  } else if (g.kind === 'draw') {
     const d = drawRange(g.anchor, p.t, ctx);
     g.range = d.range;
     g.edge = d.edge;
@@ -135,6 +141,8 @@ type Release =
 export function release(g: Gesture, x: number, alt: boolean, ctx: ScrubCtx): Release {
   if (g.kind === 'dead') return { kind: 'none' };
   if (g.kind === 'pending') return { kind: 'seek', time: round3(shape(x, ctx).t) };
+  // Chrome may drop the last move before a quick release, so the range ends where the pointer let go.
+  if (g.kind === 'draw' || !sameRange(g.range, g.before)) move(g, x, 0, ctx);
   const [ws, we] = ctx.window;
   // A press on a handle that did not move it (a click to focus it, say) keeps the edge where it was, off the 0.1 s grid
   // too. A live window can move on during the press: a range it left behind gets the window's bounds, like a drag.
@@ -143,6 +151,12 @@ export function release(g: Gesture, x: number, alt: boolean, ctx: ScrubCtx): Rel
     g.over = 0;
     const inside = g.before.start >= ws && g.before.end <= we;
     return { kind: 'commit', range: inside ? { ...g.before } : normalizeRange(g.before, ws, we, ctx.limits, g.edge), edge: g.edge };
+  }
+  if (g.slide) {
+    const length = g.before.end - g.before.start;
+    const start = clamp(snapTime(g.range.start, ctx, alt), ws, Math.max(ws, we - length));
+    g.kind = 'dead';
+    return {kind:'commit', range:normalizeRange({start, end:start + length}, ws, we, ctx.limits, 'end'), edge:'start'};
   }
   const r =
     g.kind === 'draw'

@@ -10,16 +10,23 @@ type Entry = { message: string; description?: string; placeholders?: Record<stri
 const catalog = JSON.parse(readFileSync(catalogPath, 'utf8')) as Record<string, Entry>;
 
 const REQUIRED = `extName extDescription actionTitle commandClip menuClip pillClip barSave barCancel barClose modeFast
-modeRecord rightsLine stopDrm stopBlockedHost stopNoVideo stopTooSmall stopNeedsAllSites noticeCors noticeNoRange
-noticeNetwork noticeUnsupported noticeInterrupted noticeTooShort noticeTooLong noticeCancelled toastSaved toastStarted toastStartedHandoff ariaStarted
-actionRecordInstead actionRetry actionContinueFull actionOpenHandoff actionDismiss ariaGroup ariaStart ariaEnd
-ariaDuration labelIn labelOut labelDuration labelQuality qualityBest savingProgress recordingProgress
-recordingHint popupTitle popupStatusOnClick popupStatusAllSites popupAllSites popupAllSitesAdds popupHandoffLabel
+rightsLine stopDrm stopBlockedHost stopNoVideo stopTooSmall stopNeedsAllSites noticeCorsNone noticeNoRange
+noticeNetwork noticeUnsupported noticeNoSource noticeNoSourceSettings noticeNoSound noticeTooShort noticeTooLong noticeCancelled toastSaved toastStarted toastStartedHandoff ariaStarted
+actionRetry actionContinueFull actionOpenHandoff actionDismiss ariaGroup ariaStart ariaEnd
+ariaDuration labelDuration labelQuality qualityBest savingProgress savingStart
+popupTitle popupStatusOnClick grantAsk popupAllSites popupAllSitesAdds popupHandoffLabel
 popupHandoffHint popupShortcut`.split(/\s+/);
 
 describe('messages.json', () => {
   it('has every required key', () => {
     for (const k of REQUIRED) expect(catalog[k], k).toBeDefined();
+  });
+
+  it('names no key twice', () => {
+    // JSON.parse keeps the last one without a word: a button once said what another was meant to say.
+    const keys = [...readFileSync(catalogPath, 'utf8').matchAll(/^ {2}"(\w+)":/gm)].map((m) => m[1]!);
+    expect(keys.length).toBeGreaterThan(100);
+    expect(keys.filter((k, i) => keys.indexOf(k) !== i)).toEqual([]);
   });
 
   it('is in Chrome format with valid keys', () => {
@@ -58,7 +65,8 @@ describe('messages.json', () => {
     expect(catalog.stopDrm!.message).toBe("This video is protected and can't be clipped.");
     expect(catalog.rightsLine!.message).toBe('Only clip video you have the right to use.');
     expect(catalog.modeFast!.message).toBe('Fast copy');
-    expect(catalog.modeRecord!.message).toBe('Real-time recording');
+    // Nothing is ever recorded: no sentence may offer it.
+    for (const [key, entry] of Object.entries(catalog)) expect(entry.message, key).not.toMatch(/\brecord/i);
   });
 });
 
@@ -74,7 +82,7 @@ describe('the English catalog, read like chrome.i18n.getMessage', () => {
   it('substitutes named placeholders and positional subs', () => {
     expect(getMessage('toastSaved', 'clip-a-0m01s-0m31s.mp4')).toBe('Saved clip-a-0m01s-0m31s.mp4. Find it in Downloads.');
     expect(getMessage('ariaDuration', ['0:12', '0:41', '29 seconds'])).toBe('Start 0:12, end 0:41, 29 seconds.');
-    expect(getMessage('noticeTooLong', '5 min')).toBe('Clips can be up to 5 min long in this mode. Make the range shorter.');
+    expect(getMessage('noticeTooLong', '5 min')).toBe('Clips can be up to 5 min long. Make the range shorter.');
     expect(getMessage('savingProgress', '42')).toBe('Saving 42%');
   });
   it('fills missing subs with nothing, like Chrome', () => {
@@ -138,4 +146,8 @@ describe('t() with chrome.i18n', () => {
     vi.stubGlobal('chrome', { i18n: { getMessage: () => 'Neu laden.' } });
     expect(t('noticeStale', undefined, 'Reload this page.')).toBe('Neu laden.');
   });
+});
+
+it('the first-run guide names the actual context menu action', () => {
+  expect(getMessage('firstClip')).toContain(getMessage('menuClip'));
 });

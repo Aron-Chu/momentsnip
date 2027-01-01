@@ -3,7 +3,7 @@
   "name": "__MSG_extName__",
   "short_name": "Momentsnip",
   "description": "__MSG_extDescription__",
-  "version": "0.1.1",
+  "version": "0.1.48",
   "homepage_url": "https://momentsnip.com/",
   "default_locale": "en",
   "minimum_chrome_version": "120",
@@ -16,11 +16,11 @@
   "background": { "service_worker": "sw.js", "type": "module" },
   "commands": {
     "clip-video": {
-      "suggested_key": { "default": "Alt+Shift+C" },
+      "suggested_key": { "default": "Alt+Shift+S" },
       "description": "__MSG_commandClip__"
     }
   },
-  "permissions": ["activeTab", "scripting", "storage", "contextMenus", "offscreen"],
-  "optional_permissions": ["webRequest", "downloads"],
+  "permissions": ["activeTab", "scripting", "storage", "contextMenus", "offscreen", "webRequest"],
+  "optional_permissions": ["downloads"],
   "optional_host_permissions": ["<all_urls>"]
 }
