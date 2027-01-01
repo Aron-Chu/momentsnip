@@ -278,7 +278,7 @@ describe('a file that was swapped under its address', () => {
     for (const reader of [address, urlOf(server, 'moov-end.mp4')]) {
       // Bytes 0 to the end of the index, as the bar reads them when it opens.
       const marks = await openFrames({ url: reader, kind: 'mp4' }).marks!();
-      expect(marks.size).toBe(14185178);
+      expect(marks.size).toBe((await stat(join(MEDIA, basename(reader)))).size);
       const req: EngineRequest = { url: reader, kind: 'mp4', start: 10, end: 14 };
       const other = reader === address ? urlOf(server, 'moov-end.mp4') : address;
       const same = await clipSection(req, { marks });
@@ -958,7 +958,8 @@ describe('clipSection: DASH', () => {
     const { file, result } = await clipToFile('dash-time', { url: genUrlOf(server, path), kind: 'dash', start: START, end: HLS_END });
     await expectExactClip(file, result.blob, HLS_END);
     expect(result.info).toMatchObject({ container: 'DASH', videoCodec: 'avc1.64001e', audioCodec: 'mp4a.40.2', height: 360 });
-    expect(result.info.lead).toBeCloseTo(START % GOP, 5);
+    // ffmpeg 8 starts the video 21 ms in, so its keyframes are that much later.
+    expect(Math.abs(result.info.lead! - (START % GOP))).toBeLessThan(FRAME);
     await server.idle();
     // Segments of 4 s: 60..76 s are the 16th to the 19th. The first tells where the media's time starts.
     const video = [...new Set(server.requests.map((q) => /chunk-stream0-0*(\d+)/.exec(q.path)?.[1]).filter(Boolean))].map(Number);
@@ -998,6 +999,8 @@ describe('clipSection: DASH', () => {
     const path = await dash('dash-time', []);
     const dir = join(GEN, 'dash-late');
     await mkdir(dir, { recursive: true });
+    // $Time$ is the manifest's time. ffmpeg 8 puts the media's own 21 ms after it.
+    const [, first, step] = /<S t="(\d+)" d="(\d+)" r=/.exec(await readFile(join(GEN, path), 'utf8'))!.map(Number);
     for (const name of await readdir(join(GEN, 'dash-time'))) {
       const [, track, number] = /^chunk-stream(\d)-0*(\d+)\.m4s$/.exec(name) ?? [];
       if (name.startsWith('init')) await writeFile(join(dir, name), await readFile(join(GEN, 'dash-time', name)));
@@ -1008,7 +1011,7 @@ describe('clipSection: DASH', () => {
       data.writeBigUInt64BE(time, at);
       // The first sound segment starts with the encoder's own lead-in, which the manifest does not count.
       await writeFile(join(dir, `${track}-${number}.m4s`), data);
-      await writeFile(join(dir, `t${track}-${time}.m4s`), data);
+      if (track === '0') await writeFile(join(dir, `t0-${16000000 + first! + step! * (Number(number) - 1)}.m4s`), data);
     }
     const late = (mpd: string): string => mpd
       .replace(/timescale="(\d+)"/g, (all, scale: string) => `${all} presentationTimeOffset="${1000 * Number(scale)}"`)

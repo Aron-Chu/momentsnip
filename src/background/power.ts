@@ -167,11 +167,11 @@ export async function eligible(tabId: number, frameId: number, documentId?: stri
     const frames = await chrome.scripting.executeScript({
       target: { tabId, documentIds: [documentId] },
       // Resource Timing names the initial request, not its redirect destination.
-      // Check only this candidate. Allow 10 ms for clock skew between the two APIs.
+      // Check only this candidate. On a busy computer Chrome stamps the headers after the load has ended: allow 500 ms.
       args: [script, after],
       func: (url: string, time: number) =>
         !url || (performance.getEntriesByName(url, 'resource') as PerformanceResourceTiming[])
-          .some((e) => performance.timeOrigin + e.responseEnd + 10 >= time)
+          .some((e) => performance.timeOrigin + e.responseEnd + 500 >= time)
           ? [origin, ...location.ancestorOrigins] : [],
     });
     const chain = frames[0]?.result ?? [];

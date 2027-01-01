@@ -422,7 +422,7 @@ Options switch -> request all URLs and downloads together on click
         Stop discovery at 4096 marks until revocation or worker restart. A script redirect from
         an extension-less URL can hide the first hop. Resource Timing names the initial address,
         so a destination alone is insufficient. Require a matching load finishing at or after the
-        headers (10 ms clock tolerance). Concurrent direct loads of that same URL are indistinguishable.
+        headers (500 ms tolerance: a busy Chrome stamps them late). Concurrent direct loads of that same URL are indistinguishable.
         Missing or late entries, missing document IDs and inaccessible documents skip script discovery.
         Recheck the grant before noting an address. Three looks at most: no polling beyond them, no response body
         reads or extra request listeners.

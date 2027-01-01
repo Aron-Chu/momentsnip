@@ -657,14 +657,14 @@ describe('blocked hosts (R8)', () => {
     const { chrome, power } = await load({ granted: true });
     power.attachRequestListener();
     const url = 'https://cdn.test/video.m3u8';
-    chrome.webRequest!.onHeadersReceived.fire(headers('xmlhttprequest', url, { timeStamp: 120 }));
+    chrome.webRequest!.onHeadersReceived.fire(headers('xmlhttprequest', url, { timeStamp: 1000 }));
     await settle();
     const probe = chrome.scripting.executeScript.mock.calls[0] as unknown as [{
       args: [string, number]; func: (u: string, t: number) => string[]; target: { documentIds: string[] };
     }];
-    expect(probe[0].args).toEqual([url, 120]);
+    expect(probe[0].args).toEqual([url, 1000]);
     expect(probe[0].target.documentIds).toEqual(['doc']);
-    const getEntriesByName = vi.fn().mockReturnValueOnce([]).mockReturnValueOnce([{ responseEnd: 1 }]).mockReturnValueOnce([{ responseEnd: 21 }]);
+    const getEntriesByName = vi.fn().mockReturnValueOnce([]).mockReturnValueOnce([{ responseEnd: 399 }]).mockReturnValueOnce([{ responseEnd: 400 }]);
     vi.stubGlobal('performance', { timeOrigin: 100, getEntriesByName });
     vi.stubGlobal('origin', 'https://site.test');
     vi.stubGlobal('location', { ancestorOrigins: [] });
