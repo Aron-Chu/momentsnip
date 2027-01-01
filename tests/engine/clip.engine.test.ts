@@ -999,8 +999,13 @@ describe('clipSection: DASH', () => {
     const path = await dash('dash-time', []);
     const dir = join(GEN, 'dash-late');
     await mkdir(dir, { recursive: true });
-    // $Time$ is the manifest's time. ffmpeg 8 puts the media's own 21 ms after it.
-    const [, first, step] = /<S t="(\d+)" d="(\d+)" r=/.exec(await readFile(join(GEN, path), 'utf8'))!.map(Number);
+    // $Time$ is the manifest's time. With ffmpeg 8 the picture starts 21 ms in, and parts can differ a little in length.
+    const times: number[] = [];
+    let next = 0;
+    for (const [, t, d, r] of (await readFile(join(GEN, path), 'utf8')).split('</SegmentTimeline>')[0]!.matchAll(/<S (?:t="(\d+)" )?d="(\d+)"(?: r="(\d+)")?/g)) {
+      next = Number(t ?? next);
+      for (let i = 0; i <= Number(r ?? 0); i++, next += Number(d)) times.push(next);
+    }
     for (const name of await readdir(join(GEN, 'dash-time'))) {
       const [, track, number] = /^chunk-stream(\d)-0*(\d+)\.m4s$/.exec(name) ?? [];
       if (name.startsWith('init')) await writeFile(join(dir, name), await readFile(join(GEN, 'dash-time', name)));
@@ -1011,12 +1016,12 @@ describe('clipSection: DASH', () => {
       data.writeBigUInt64BE(time, at);
       // The first sound segment starts with the encoder's own lead-in, which the manifest does not count.
       await writeFile(join(dir, `${track}-${number}.m4s`), data);
-      if (track === '0') await writeFile(join(dir, `t0-${16000000 + first! + step! * (Number(number) - 1)}.m4s`), data);
+      if (track === '0') await writeFile(join(dir, `t0-${16000000 + times[Number(number) - 1]!}.m4s`), data);
     }
     const late = (mpd: string): string => mpd
       .replace(/timescale="(\d+)"/g, (all, scale: string) => `${all} presentationTimeOffset="${1000 * Number(scale)}"`)
-      .replace('<S t="0"', '<S t="16000000"')
-      .replace('<S t="0"', '<S t="48000000"');
+      .replace(/<S t="(\d+)"([^]*)<S t="(\d+)"/, (_, video: string, between: string, sound: string) =>
+        `<S t="${16000000 + Number(video)}"${between}<S t="${48000000 + Number(sound)}"`);
     const numbered = await rewrite(path, 'dash-late/index.mpd', (mpd) => late(mpd).replaceAll('chunk-stream$RepresentationID$-$Number%05d$', '$RepresentationID$-$Number$'));
     await expectSection('dash-late', numbered);
     const timed = await rewrite(path, 'dash-late/time.mpd', (mpd) => late(mpd).replace('chunk-stream$RepresentationID$-$Number%05d$', 't$RepresentationID$-$Time$')
